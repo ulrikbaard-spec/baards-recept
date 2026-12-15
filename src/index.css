@@ -112,8 +112,23 @@
   animation: br-rise 0.24s ease-out both;
 }
 
+@keyframes br-breathe {
+  0%,
+  100% {
+    transform: scale(0.94);
+  }
+  50% {
+    transform: scale(1.06);
+  }
+}
+
+.animate-br-breathe {
+  animation: br-breathe 2.2s ease-in-out infinite;
+}
+
 @media (prefers-reduced-motion: reduce) {
-  .animate-br-rise {
+  .animate-br-rise,
+  .animate-br-breathe {
     animation: none;
   }
 }

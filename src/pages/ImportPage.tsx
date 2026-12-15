@@ -1,59 +1,158 @@
-import { useState } from 'react';
+import React, { useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { Camera, ChevronRight, FileText, Link2, PenLine, Type, X } from 'lucide-react';
+import {
+  Camera,
+  Check,
+  ChevronRight,
+  FileText,
+  Link2,
+  PenLine,
+  Sparkles,
+  Type,
+  X,
+} from 'lucide-react';
+import {
+  importFromPdf,
+  importFromPhoto,
+  importFromText,
+  importFromUrl,
+} from '@/services/importRecipe';
 
-interface ImportSource {
-  id: string;
-  label: string;
-  subtitle: string;
-  stepInfo?: string;
-  to?: string;
-  icon: typeof Link2;
-  accentSoft?: boolean;
-}
+const SAMPLE_PASTED_RECIPE = `Krämig morotssoppa med ingefära
+4 portioner
 
-const SOURCES: readonly ImportSource[] = [
-  {
-    id: 'link',
-    label: 'Länk från webben',
-    subtitle: 'Klistra in en URL från t.ex. ICA, Arla eller en matblogg',
-    stepInfo: 'Länk-import (JSON-LD + AI-fallback) kopplas in i Steg 3.',
-    icon: Link2,
-    accentSoft: true,
-  },
-  {
-    id: 'photo',
-    label: 'Foto eller kamera',
-    subtitle: 'Fota en kokbokssida eller handskrivet receptkort',
-    stepInfo: 'Bildimport med automatisk beskärning & AI-tolkning byggs i Steg 3.',
-    icon: Camera,
-  },
-  {
-    id: 'pdf',
-    label: 'PDF-dokument',
-    subtitle: 'Ladda upp ett sparat recept i PDF-format',
-    stepInfo: 'PDF-import byggs i Steg 3.',
-    icon: FileText,
-  },
-  {
-    id: 'text',
-    label: 'Klistra in text',
-    subtitle: 'Klistra in ingredienser och steg direkt som text',
-    stepInfo: 'Text-import byggs i Steg 3.',
-    icon: Type,
-  },
-  {
-    id: 'manual',
-    label: 'Skriv in manuellt',
-    subtitle: 'Skapa ett eget familjerecept från grunden',
-    to: '/recept/nytt',
-    icon: PenLine,
-  },
-];
+Ingredienser:
+600 g morötter, slantade
+1 st gul lök, hackad
+2 klyftor vitlök
+1 msk färsk ingefära, riven
+1 msk olivolja
+8 dl grönsaksbuljong
+2 dl kokosmjölk
+Salt och svartpeppar efter smak
+
+Gör så här:
+1. Fräs lök, vitlök och ingefära i olivolja i en stor kastrull i 3 minuter.
+2. Tillsätt morötter och grönsaksbuljong och låt sjuda under lock i ca 20 minuter tills morötterna är mjuka.
+3. Mixa soppan slät, rör ner kokosmjölk och smaka av med salt och peppar.`;
 
 export function ImportPage() {
   const navigate = useNavigate();
-  const [selectedInfo, setSelectedInfo] = useState<string | null>(null);
+
+  const [openPanel, setOpenPanel] = useState<'url' | 'text' | null>('url');
+  const [urlInput, setUrlInput] = useState('');
+  const [textInput, setTextInput] = useState('');
+  const [busyLabel, setBusyLabel] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const cancelledRef = useRef(false);
+
+  const photoInputRef = useRef<HTMLInputElement>(null);
+  const pdfInputRef = useRef<HTMLInputElement>(null);
+
+  const runImport = async (
+    label: string,
+    task: () => Promise<Awaited<ReturnType<typeof importFromUrl>>>
+  ) => {
+    cancelledRef.current = false;
+    setError(null);
+    setBusyLabel(label);
+
+    try {
+      const result = await task();
+      if (cancelledRef.current) return;
+      navigate('/importera/granska', {
+        state: {
+          importedDraft: result.draft,
+          importMeta: result.meta,
+        },
+      });
+    } catch (err) {
+      if (cancelledRef.current) return;
+      setError(
+        err instanceof Error
+          ? err.message
+          : 'Kunde inte importera receptet. Kontrollera underlaget och prova igen.'
+      );
+    } finally {
+      if (!cancelledRef.current) {
+        setBusyLabel(null);
+      }
+    }
+  };
+
+  const handleUrlSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    void runImport(urlInput.trim() || 'Webblänk', () => importFromUrl(urlInput));
+  };
+
+  const handleTextSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    void runImport('Inklistrad text', () => importFromText(textInput));
+  };
+
+  const handlePhotoChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    void runImport(file.name, () => importFromPhoto(file));
+  };
+
+  const handlePdfChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    void runImport(file.name, () => importFromPdf(file));
+  };
+
+  if (busyLabel) {
+    return (
+      <div className="flex min-h-[70vh] flex-col items-center justify-center px-6 text-center">
+        <div className="relative flex h-32 w-32 items-center justify-center">
+          <span className="animate-br-breathe absolute inset-0 rounded-full bg-[var(--acc-soft)]" />
+          <span className="font-serif-editorial relative text-[38px] font-medium italic text-[var(--acc)]">
+            BR
+          </span>
+        </div>
+
+        <h1 className="font-serif-editorial mt-7 text-[32px] font-medium text-[var(--ink)]">
+          Läser in recept...
+        </h1>
+        <p className="mt-1.5 max-w-sm truncate text-[15px] text-[var(--muted)]">
+          {busyLabel}
+        </p>
+
+        <div className="mt-7 w-full max-w-xs space-y-2.5 text-left text-[15px] text-[var(--ink)]">
+          <div className="flex items-center gap-3">
+            <span className="flex h-6 w-6 items-center justify-center rounded-full bg-[var(--herb)] text-white">
+              <Check size={14} strokeWidth={3} />
+            </span>
+            <span>Hämtar underlag</span>
+          </div>
+          <div className="flex items-center gap-3">
+            <span className="flex h-6 w-6 items-center justify-center rounded-full bg-[var(--acc)] text-white">
+              <Sparkles size={13} />
+            </span>
+            <span>Strukturerar ingredienser och steg</span>
+          </div>
+          <div className="flex items-center gap-3 opacity-60">
+            <span className="h-6 w-6 rounded-full border-2 border-[var(--line2)]" />
+            <span>Gör klart för granskning</span>
+          </div>
+        </div>
+
+        <button
+          type="button"
+          onClick={() => {
+            cancelledRef.current = true;
+            setBusyLabel(null);
+          }}
+          className="mt-10 h-11 rounded-full border border-[var(--line2)] px-6 text-[15px] font-semibold text-[var(--ink)]"
+        >
+          Avbryt
+        </button>
+      </div>
+    );
+  }
 
   return (
     <div className="px-5 pt-10">
@@ -64,59 +163,193 @@ export function ImportPage() {
         Lägg till ett recept via länk, foto, PDF, text eller för hand.
       </p>
 
-      {selectedInfo && (
-        <div className="mt-4 flex items-center justify-between gap-3 rounded-2xl bg-[var(--acc-soft)] px-4 py-3 text-[14px] font-medium text-[var(--acc-text)]">
-          <span>{selectedInfo}</span>
+      {error && (
+        <div
+          role="alert"
+          className="mt-4 flex items-start justify-between gap-3 rounded-2xl bg-[var(--warn-soft)] px-4 py-3 text-[14px] font-medium text-[var(--warn-text)]"
+        >
+          <span>{error}</span>
           <button
             type="button"
-            onClick={() => setSelectedInfo(null)}
-            aria-label="Stäng meddelande"
-            className="shrink-0 p-1"
+            onClick={() => setError(null)}
+            aria-label="Stäng felmeddelande"
+            className="shrink-0 p-0.5"
           >
             <X size={16} />
           </button>
         </div>
       )}
 
+      <input
+        ref={photoInputRef}
+        type="file"
+        accept="image/*"
+        onChange={handlePhotoChange}
+        className="hidden"
+      />
+      <input
+        ref={pdfInputRef}
+        type="file"
+        accept="application/pdf,.pdf"
+        onChange={handlePdfChange}
+        className="hidden"
+      />
+
       <div className="mt-5 flex flex-col gap-2.5">
-        {SOURCES.map((source) => {
-          const Icon = source.icon;
-          return (
-            <button
-              key={source.id}
-              type="button"
-              onClick={() => {
-                if (source.to) {
-                  navigate(source.to);
-                } else if (source.stepInfo) {
-                  setSelectedInfo(source.stepInfo);
-                }
-              }}
-              className="linne-shadow flex items-center gap-3.5 rounded-[20px] bg-[var(--surface)] p-3.5 text-left transition-colors hover:bg-[var(--surface2)]/40"
-            >
-              <span
-                className={`flex h-[52px] w-[52px] shrink-0 items-center justify-center rounded-2xl ${
-                  source.accentSoft
-                    ? 'bg-[var(--acc-soft)] text-[var(--acc-text)]'
-                    : 'bg-[var(--surface2)] text-[var(--ink)]'
-                }`}
+        <div className="linne-shadow overflow-hidden rounded-[20px] bg-[var(--surface)]">
+          <button
+            type="button"
+            onClick={() => setOpenPanel((prev) => (prev === 'url' ? null : 'url'))}
+            className="flex w-full items-center gap-3.5 p-3.5 text-left"
+          >
+            <span className="flex h-[52px] w-[52px] shrink-0 items-center justify-center rounded-2xl bg-[var(--acc-soft)] text-[var(--acc-text)]">
+              <Link2 size={23} strokeWidth={1.8} />
+            </span>
+            <span className="min-w-0 flex-1">
+              <span className="block text-[17px] font-bold text-[var(--ink)]">
+                Länk från webben
+              </span>
+              <span className="mt-0.5 block text-[14px] text-[var(--muted)]">
+                Klistra in en URL från t.ex. ICA, Arla eller Köket
+              </span>
+            </span>
+            <ChevronRight
+              size={18}
+              className={`shrink-0 text-[var(--muted)] transition-transform ${
+                openPanel === 'url' ? 'rotate-90' : ''
+              }`}
+            />
+          </button>
+
+          {openPanel === 'url' && (
+            <form onSubmit={handleUrlSubmit} className="space-y-2.5 px-3.5 pb-4">
+              <input
+                type="text"
+                inputMode="url"
+                value={urlInput}
+                onChange={(e) => setUrlInput(e.target.value)}
+                placeholder="https://www.ica.se/recept/..."
+                className="h-12 w-full rounded-2xl border border-[var(--line2)] bg-[var(--bg)] px-3.5 text-[15px] text-[var(--ink)] outline-none placeholder:text-[var(--muted)]"
+              />
+              <button
+                type="submit"
+                className="h-12 w-full rounded-full bg-[var(--acc)] text-[16px] font-semibold text-[var(--acc-ink)] transition-opacity hover:opacity-95"
               >
-                <Icon size={23} strokeWidth={1.8} />
-              </span>
+                Hämta recept
+              </button>
+            </form>
+          )}
+        </div>
 
-              <span className="min-w-0 flex-1">
-                <span className="block text-[17px] font-bold text-[var(--ink)]">
-                  {source.label}
-                </span>
-                <span className="mt-0.5 block text-[14px] leading-snug text-[var(--muted)]">
-                  {source.subtitle}
-                </span>
-              </span>
+        <button
+          type="button"
+          onClick={() => photoInputRef.current?.click()}
+          className="linne-shadow flex items-center gap-3.5 rounded-[20px] bg-[var(--surface)] p-3.5 text-left transition-colors hover:bg-[var(--surface2)]/40"
+        >
+          <span className="flex h-[52px] w-[52px] shrink-0 items-center justify-center rounded-2xl bg-[var(--surface2)] text-[var(--ink)]">
+            <Camera size={23} strokeWidth={1.8} />
+          </span>
+          <span className="min-w-0 flex-1">
+            <span className="block text-[17px] font-bold text-[var(--ink)]">
+              Foto eller kamera
+            </span>
+            <span className="mt-0.5 block text-[14px] leading-snug text-[var(--muted)]">
+              Fota en kokbokssida eller välj en sparad bild
+            </span>
+          </span>
+          <ChevronRight size={18} className="shrink-0 text-[var(--muted)]" />
+        </button>
 
-              <ChevronRight size={18} className="shrink-0 text-[var(--muted)]" />
-            </button>
-          );
-        })}
+        <button
+          type="button"
+          onClick={() => pdfInputRef.current?.click()}
+          className="linne-shadow flex items-center gap-3.5 rounded-[20px] bg-[var(--surface)] p-3.5 text-left transition-colors hover:bg-[var(--surface2)]/40"
+        >
+          <span className="flex h-[52px] w-[52px] shrink-0 items-center justify-center rounded-2xl bg-[var(--surface2)] text-[var(--ink)]">
+            <FileText size={23} strokeWidth={1.8} />
+          </span>
+          <span className="min-w-0 flex-1">
+            <span className="block text-[17px] font-bold text-[var(--ink)]">
+              PDF-dokument
+            </span>
+            <span className="mt-0.5 block text-[14px] leading-snug text-[var(--muted)]">
+              Ladda upp ett sparat recept i PDF-format
+            </span>
+          </span>
+          <ChevronRight size={18} className="shrink-0 text-[var(--muted)]" />
+        </button>
+
+        <div className="linne-shadow overflow-hidden rounded-[20px] bg-[var(--surface)]">
+          <button
+            type="button"
+            onClick={() => setOpenPanel((prev) => (prev === 'text' ? null : 'text'))}
+            className="flex w-full items-center gap-3.5 p-3.5 text-left"
+          >
+            <span className="flex h-[52px] w-[52px] shrink-0 items-center justify-center rounded-2xl bg-[var(--surface2)] text-[var(--ink)]">
+              <Type size={23} strokeWidth={1.8} />
+            </span>
+            <span className="min-w-0 flex-1">
+              <span className="block text-[17px] font-bold text-[var(--ink)]">
+                Klistra in text
+              </span>
+              <span className="mt-0.5 block text-[14px] text-[var(--muted)]">
+                Klistra in ingredienser och steg direkt som text
+              </span>
+            </span>
+            <ChevronRight
+              size={18}
+              className={`shrink-0 text-[var(--muted)] transition-transform ${
+                openPanel === 'text' ? 'rotate-90' : ''
+              }`}
+            />
+          </button>
+
+          {openPanel === 'text' && (
+            <form onSubmit={handleTextSubmit} className="space-y-2.5 px-3.5 pb-4">
+              <textarea
+                rows={6}
+                value={textInput}
+                onChange={(e) => setTextInput(e.target.value)}
+                placeholder="Klistra in hela receptet här (titel, ingredienser och gör så här)..."
+                className="w-full rounded-2xl border border-[var(--line2)] bg-[var(--bg)] p-3 text-[15px] leading-relaxed text-[var(--ink)] outline-none placeholder:text-[var(--muted)]"
+              />
+              <div className="flex gap-2">
+                <button
+                  type="button"
+                  onClick={() => setTextInput(SAMPLE_PASTED_RECIPE)}
+                  className="h-11 rounded-full border border-[var(--line2)] px-4 text-[14px] font-semibold text-[var(--ink)]"
+                >
+                  Exempeltext
+                </button>
+                <button
+                  type="submit"
+                  className="h-11 flex-1 rounded-full bg-[var(--acc)] text-[15px] font-semibold text-[var(--acc-ink)] transition-opacity hover:opacity-95"
+                >
+                  Tolka recepttext
+                </button>
+              </div>
+            </form>
+          )}
+        </div>
+
+        <button
+          type="button"
+          onClick={() => navigate('/recept/nytt')}
+          className="linne-shadow flex items-center gap-3.5 rounded-[20px] bg-[var(--surface)] p-3.5 text-left transition-colors hover:bg-[var(--surface2)]/40"
+        >
+          <span className="flex h-[52px] w-[52px] shrink-0 items-center justify-center rounded-2xl bg-[var(--surface2)] text-[var(--ink)]">
+            <PenLine size={23} strokeWidth={1.8} />
+          </span>
+          <span className="min-w-0 flex-1">
+            <span className="block text-[17px] font-bold text-[var(--ink)]">
+              Skriv in manuellt
+            </span>
+            <span className="mt-0.5 block text-[14px] leading-snug text-[var(--muted)]">
+              Skapa ett eget familjerecept från grunden
+            </span>
+          </span>
+          <ChevronRight size={18} className="shrink-0 text-[var(--muted)]" />
+        </button>
       </div>
     </div>
   );

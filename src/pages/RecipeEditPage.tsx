@@ -1,11 +1,23 @@
-import React, { useEffect, useState } from 'react';
-import { useNavigate, useParams } from 'react-router-dom';
-import { ArrowLeft, ImagePlus, Plus, Trash2, X } from 'lucide-react';
+import React, { useEffect, useMemo, useState } from 'react';
+import { Link, useLocation, useNavigate, useParams } from 'react-router-dom';
+import {
+  AlertTriangle,
+  ArrowLeft,
+  CheckCircle2,
+  ImagePlus,
+  Plus,
+  Sparkles,
+  Trash2,
+  X,
+} from 'lucide-react';
 import { RECIPE_CATEGORIES, type RecipeCategory } from '@/config/family';
 import { useRecipes } from '@/hooks/useRecipes';
 import { processRecipeImage } from '@/lib/image';
+import { findPossibleDuplicate } from '@/lib/recipeParser';
 import { formatEditableQuantity, parseQuantityInput } from '@/lib/scaling';
 import { COMMON_UNITS } from '@/lib/units';
+import type { ImportResultMeta } from '@/services/importRecipe';
+import type { RecipeDraft } from '@/types/recipe';
 
 interface IngredientFormRow {
   key: string;
@@ -49,7 +61,17 @@ export function RecipeEditPage() {
   const { id } = useParams<{ id: string }>();
   const isEditing = Boolean(id);
   const navigate = useNavigate();
-  const { getRecipeById, addRecipe, editRecipe } = useRecipes();
+  const location = useLocation();
+  const { recipes, getRecipeById, addRecipe, editRecipe } = useRecipes();
+
+  const routeState = (location.state ?? null) as {
+    importedDraft?: RecipeDraft;
+    importMeta?: ImportResultMeta;
+  } | null;
+
+  const importedDraft = routeState?.importedDraft;
+  const importMeta = routeState?.importMeta;
+  const isReview = Boolean(importedDraft && importMeta);
 
   const existing = isEditing ? getRecipeById(id) : undefined;
 
@@ -75,6 +97,57 @@ export function RecipeEditPage() {
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const [hydratedId, setHydratedId] = useState<string | null>(null);
+  const [dismissedDupId, setDismissedDupId] = useState<string | null>(null);
+
+  const possibleDuplicate = useMemo(() => {
+    if (isEditing || !isReview) return undefined;
+    const match = findPossibleDuplicate(title, recipes);
+    if (!match || match.id === dismissedDupId) return undefined;
+    return match;
+  }, [dismissedDupId, isEditing, isReview, recipes, title]);
+
+  useEffect(() => {
+    if (isEditing || !importedDraft || hydratedId === 'imported-draft') return;
+    setHydratedId('imported-draft');
+    setTitle(importedDraft.title);
+    setCategory(importedDraft.category);
+    setServingsText(String(importedDraft.servings || 4));
+    setPrepText(
+      importedDraft.prep_minutes !== null ? String(importedDraft.prep_minutes) : ''
+    );
+    setCookText(
+      importedDraft.cook_minutes !== null ? String(importedDraft.cook_minutes) : ''
+    );
+    setTags(importedDraft.tags);
+    setSourceName(importedDraft.source_name ?? '');
+    setSourceUrl(importedDraft.source_url ?? '');
+    setNotes(importedDraft.notes ?? '');
+    setImageUrl(importedDraft.image_url);
+    setImagePath(importedDraft.image_path ?? null);
+    setImageFile(importedDraft.imageFile ?? null);
+    setIngredients(
+      importedDraft.ingredients.length > 0
+        ? importedDraft.ingredients.map((ing) => ({
+            key: makeRowKey(),
+            qtyText: formatEditableQuantity(ing.quantity, ing.quantity_max),
+            unit: ing.unit ?? '',
+            item: ing.item,
+            note: ing.note ?? '',
+            groupName: ing.group_name ?? '',
+          }))
+        : [emptyIngredientRow()]
+    );
+    setSteps(
+      importedDraft.steps.length > 0
+        ? importedDraft.steps.map((step) => ({
+            key: makeRowKey(),
+            instruction: step.instruction,
+            durationText:
+              step.duration_minutes !== null ? String(step.duration_minutes) : '',
+          }))
+        : [emptyStepRow()]
+    );
+  }, [hydratedId, importedDraft, isEditing]);
 
   useEffect(() => {
     if (!existing || hydratedId === existing.id) return;
@@ -239,9 +312,49 @@ export function RecipeEditPage() {
           <ArrowLeft size={19} />
         </button>
         <h1 className="font-serif-editorial text-[28px] font-medium text-[var(--ink)]">
-          {isEditing ? 'Redigera recept' : 'Nytt recept'}
+          {isEditing
+            ? 'Redigera recept'
+            : isReview
+              ? 'Granska importerat recept'
+              : 'Nytt recept'}
         </h1>
       </div>
+
+      {importMeta && (
+        <div className="mt-4 flex items-start gap-2.5 rounded-2xl bg-[var(--surface)] px-4 py-3 text-[14px] leading-relaxed text-[var(--ink)] linne-shadow">
+          {importMeta.method === 'gemini' ? (
+            <Sparkles size={17} className="mt-0.5 shrink-0 text-[var(--acc)]" />
+          ) : (
+            <CheckCircle2 size={17} className="mt-0.5 shrink-0 text-[var(--herb)]" />
+          )}
+          <span>{importMeta.message}</span>
+        </div>
+      )}
+
+      {possibleDuplicate && (
+        <div className="mt-3 flex items-start gap-3 rounded-2xl bg-[var(--warn-soft)] px-4 py-3 text-[14px] text-[var(--warn-text)]">
+          <AlertTriangle size={18} className="mt-0.5 shrink-0" />
+          <div className="flex-1">
+            <div>
+              <strong>Liknande recept finns redan:</strong> ”{possibleDuplicate.title}”
+            </div>
+            <div className="mt-1.5 flex gap-4 font-bold">
+              <Link
+                to={`/recept/${possibleDuplicate.id}`}
+                className="underline underline-offset-4"
+              >
+                Öppna befintligt
+              </Link>
+              <button
+                type="button"
+                onClick={() => setDismissedDupId(possibleDuplicate.id)}
+              >
+                Behåll ändå
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       <datalist id="baards-units-list">
         {COMMON_UNITS.map((u) => (
@@ -677,7 +790,9 @@ export function RecipeEditPage() {
             ? 'Sparar...'
             : isEditing
               ? 'Spara ändringar'
-              : 'Spara recept'}
+              : isReview
+                ? 'Spara i receptsamlingen'
+                : 'Spara recept'}
         </button>
       </div>
     </form>

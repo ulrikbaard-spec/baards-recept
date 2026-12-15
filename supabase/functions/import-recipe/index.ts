@@ -1,0 +1,474 @@
+// Supabase Edge Function: import-recipe
+// Körs enbart på servern (Deno). GEMINI_API_KEY läses endast via Deno.env.
+
+import { createClient } from 'https://esm.sh/@supabase/supabase-js@2.49.4';
+
+const corsHeaders = {
+  'Access-Control-Allow-Origin': '*',
+  'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type',
+};
+
+const LOCKED_CATEGORIES = [
+  'Förrätt',
+  'Huvudrätt',
+  'Efterrätt',
+  'Snacks',
+  'Frukost',
+  'Bakning',
+  'Dryck',
+  'Tillbehör',
+] as const;
+
+type SourceType = 'url' | 'photo' | 'pdf' | 'text';
+
+interface ImportBody {
+  sourceType: SourceType;
+  url?: string;
+  text?: string;
+  base64Data?: string;
+  mimeType?: string;
+  fileName?: string;
+}
+
+function jsonResponse(payload: unknown, status = 200): Response {
+  return new Response(JSON.stringify(payload), {
+    status,
+    headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+  });
+}
+
+function isBlockedHostname(hostname: string): boolean {
+  const host = hostname.toLowerCase();
+  if (
+    host === 'localhost' ||
+    host === '0.0.0.0' ||
+    host === '::1' ||
+    host === '[::1]' ||
+    host.endsWith('.local') ||
+    host.endsWith('.internal')
+  ) {
+    return true;
+  }
+
+  if (/^127\./.test(host) || /^10\./.test(host) || /^192\.168\./.test(host) || /^169\.254\./.test(host)) {
+    return true;
+  }
+
+  const match172 = host.match(/^172\.(\d{1,3})\./);
+  if (match172) {
+    const secondOctet = Number(match172[1]);
+    if (secondOctet >= 16 && secondOctet <= 31) return true;
+  }
+
+  return false;
+}
+
+function decodeHtmlEntities(input: string): string {
+  return input
+    .replace(/&amp;/g, '&')
+    .replace(/&lt;/g, '<')
+    .replace(/&gt;/g, '>')
+    .replace(/&quot;/g, '"')
+    .replace(/&#39;|&apos;/g, "'")
+    .replace(/&nbsp;/g, ' ')
+    .replace(/&aring;/g, 'å')
+    .replace(/&auml;/g, 'ä')
+    .replace(/&ouml;/g, 'ö')
+    .replace(/&Aring;/g, 'Å')
+    .replace(/&Auml;/g, 'Ä')
+    .replace(/&Ouml;/g, 'Ö');
+}
+
+function stripHtmlTags(input: string): string {
+  return decodeHtmlEntities(input.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim());
+}
+
+function parseIsoDurationMinutes(value: unknown): number | null {
+  if (typeof value === 'number' && Number.isFinite(value) && value >= 0) {
+    return Math.round(value);
+  }
+  if (typeof value !== 'string') return null;
+  const iso = value.trim().match(/^P(?:(\d+)D)?(?:T(?:(\d+)H)?(?:(\d+)M)?)?/i);
+  if (iso && (iso[1] || iso[2] || iso[3])) {
+    const days = Number(iso[1] ?? 0);
+    const hours = Number(iso[2] ?? 0);
+    const mins = Number(iso[3] ?? 0);
+    const total = days * 1440 + hours * 60 + mins;
+    return total > 0 ? total : null;
+  }
+  const numMatch = value.match(/(\d+)/);
+  return numMatch ? Number(numMatch[1]) : null;
+}
+
+function mapCategory(raw: unknown): (typeof LOCKED_CATEGORIES)[number] {
+  const text = String(raw ?? '').toLowerCase();
+  if (/förrätt|starter|appetizer/.test(text)) return 'Förrätt';
+  if (/efterrätt|dessert/.test(text)) return 'Efterrätt';
+  if (/frukost|breakfast|brunch/.test(text)) return 'Frukost';
+  if (/bak|kaka|tårta|bulle|bröd|cake|pastry/.test(text)) return 'Bakning';
+  if (/dryck|drink|smoothie|juice/.test(text)) return 'Dryck';
+  if (/snack|tilltugg|mellanmål/.test(text)) return 'Snacks';
+  if (/tillbehör|sås|sallad|side|dressing/.test(text)) return 'Tillbehör';
+  return 'Huvudrätt';
+}
+
+function findRecipeNode(node: unknown): Record<string, unknown> | null {
+  if (!node || typeof node !== 'object') return null;
+  if (Array.isArray(node)) {
+    for (const item of node) {
+      const hit = findRecipeNode(item);
+      if (hit) return hit;
+    }
+    return null;
+  }
+  const obj = node as Record<string, unknown>;
+  const rawType = obj['@type'];
+  const types = Array.isArray(rawType) ? rawType : [rawType];
+  if (types.some((t) => typeof t === 'string' && /(^|:)Recipe$/i.test(t.trim()))) {
+    return obj;
+  }
+  if (obj['@graph']) {
+    const hit = findRecipeNode(obj['@graph']);
+    if (hit) return hit;
+  }
+  return null;
+}
+
+function extractImageUrl(image: unknown): string | null {
+  if (typeof image === 'string') return image;
+  if (Array.isArray(image)) {
+    for (const item of image) {
+      const url = extractImageUrl(item);
+      if (url) return url;
+    }
+    return null;
+  }
+  if (image && typeof image === 'object') {
+    const url = (image as Record<string, unknown>).url;
+    if (typeof url === 'string') return url;
+  }
+  return null;
+}
+
+function extractSteps(instructions: unknown): Array<{ step_number: number; instruction: string; duration_minutes: number | null }> {
+  const out: string[] = [];
+  const walk = (item: unknown) => {
+    if (!item) return;
+    if (typeof item === 'string') {
+      const clean = stripHtmlTags(item);
+      if (clean) out.push(clean);
+      return;
+    }
+    if (Array.isArray(item)) {
+      item.forEach(walk);
+      return;
+    }
+    if (typeof item === 'object') {
+      const obj = item as Record<string, unknown>;
+      if (obj.itemListElement) {
+        walk(obj.itemListElement);
+        return;
+      }
+      const text = obj.text ?? obj.name;
+      if (typeof text === 'string') {
+        const clean = stripHtmlTags(text);
+        if (clean) out.push(clean);
+      }
+    }
+  };
+  walk(instructions);
+  return out.map((instruction, idx) => ({
+    step_number: idx + 1,
+    instruction,
+    duration_minutes: null,
+  }));
+}
+
+function tryExtractJsonLd(html: string, url: string) {
+  const scriptRegex = /<script[^>]+type=["']application\/ld\+json["'][^>]*>([\s\S]*?)<\/script>/gi;
+  let match: RegExpExecArray | null;
+  while ((match = scriptRegex.exec(html)) !== null) {
+    try {
+      const parsed = JSON.parse(match[1].trim());
+      const recipe = findRecipeNode(parsed);
+      if (!recipe) continue;
+
+      const yieldMatch = String(recipe.recipeYield ?? '').match(/\d+/);
+      const servings = yieldMatch ? Math.min(12, Math.max(1, Number(yieldMatch[0]))) : 4;
+      const prep = parseIsoDurationMinutes(recipe.prepTime);
+      const cook = parseIsoDurationMinutes(recipe.cookTime) ?? (prep === null ? parseIsoDurationMinutes(recipe.totalTime) : null);
+
+      const rawKeywords = Array.isArray(recipe.keywords)
+        ? recipe.keywords.map((k) => String(k).trim())
+        : typeof recipe.keywords === 'string'
+          ? recipe.keywords.split(',').map((k) => k.trim())
+          : [];
+
+      const rawIngredients = Array.isArray(recipe.recipeIngredient)
+        ? recipe.recipeIngredient.map((line) => stripHtmlTags(String(line))).filter(Boolean)
+        : [];
+
+      const steps = extractSteps(recipe.recipeInstructions);
+      if (!recipe.name || (rawIngredients.length === 0 && steps.length === 0)) {
+        continue;
+      }
+
+      const hostname = new URL(url).hostname.replace(/^www\./, '');
+      return {
+        title: stripHtmlTags(String(recipe.name)),
+        category: mapCategory(recipe.recipeCategory),
+        tags: rawKeywords.filter(Boolean).slice(0, 5),
+        servings,
+        prep_minutes: prep,
+        cook_minutes: cook,
+        source_name: hostname,
+        source_url: url,
+        image_url: extractImageUrl(recipe.image),
+        notes: null,
+        rawIngredients,
+        steps,
+        estimated_fields: [],
+      };
+    } catch {
+      // Hoppa över ogiltig JSON-LD
+    }
+  }
+  return null;
+}
+
+async function callGemini(params: {
+  sourceType: SourceType;
+  text?: string;
+  base64Data?: string;
+  mimeType?: string;
+}) {
+  const apiKey = Deno.env.get('GEMINI_API_KEY');
+  if (!apiKey) {
+    throw new Error('GEMINI_API_KEY saknas i Supabase Edge Secrets.');
+  }
+  const model = Deno.env.get('GEMINI_MODEL') || 'gemini-2.5-flash';
+
+  const systemPrompt = `Du hjälper Familjen Baard att spara recept på svenska.
+Extrahera receptet och returnera ENBART giltig JSON med exakt denna struktur:
+{
+  "title": string,
+  "category": "Förrätt" | "Huvudrätt" | "Efterrätt" | "Snacks" | "Frukost" | "Bakning" | "Dryck" | "Tillbehör",
+  "tags": string[],
+  "servings": number,
+  "prep_minutes": number | null,
+  "cook_minutes": number | null,
+  "source_name": string | null,
+  "notes": string | null,
+  "ingredients": [
+    {
+      "group_name": string | null,
+      "quantity": number | null,
+      "quantity_max": number | null,
+      "unit": string | null,
+      "item": string,
+      "note": string | null
+    }
+  ],
+  "steps": [
+    {
+      "step_number": number,
+      "instruction": string,
+      "duration_minutes": number | null
+    }
+  ],
+  "estimated_fields": string[]
+}
+Om receptet är på engelska, behåll språket eller översätt bara enheter tydligt. Hitta aldrig på ingredienser som inte finns i underlaget.`;
+
+  const parts: Array<Record<string, unknown>> = [{ text: systemPrompt }];
+  if (params.text) {
+    parts.push({ text: `Receptunderlag:\n${params.text.slice(0, 24000)}` });
+  }
+  if (params.base64Data && params.mimeType) {
+    parts.push({
+      inline_data: {
+        mime_type: params.mimeType,
+        data: params.base64Data,
+      },
+    });
+  }
+
+  const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${apiKey}`;
+  const res = await fetch(endpoint, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      contents: [{ role: 'user', parts }],
+      generationConfig: {
+        responseMimeType: 'application/json',
+        temperature: 0.2,
+      },
+    }),
+  });
+
+  if (!res.ok) {
+    const errText = await res.text();
+    throw new Error(`Gemini svarade med fel (${res.status}): ${errText.slice(0, 200)}`);
+  }
+
+  const data = await res.json();
+  const rawJson = data?.candidates?.[0]?.content?.parts?.[0]?.text;
+  if (!rawJson) {
+    throw new Error('Kunde inte tolka något recept från underlaget.');
+  }
+
+  const recipe = JSON.parse(rawJson);
+  const usage = data?.usageMetadata ?? {};
+  const promptTokens = Number(usage.promptTokenCount ?? 0);
+  const outputTokens = Number(usage.candidatesTokenCount ?? 0);
+  // Uppskattad kostnad i SEK (Gemini 2.5 Flash)
+  const costSek = Number((((promptTokens * 0.15 + outputTokens * 0.6) / 1_000_000) * 10.5).toFixed(4));
+
+  return {
+    recipe,
+    model,
+    promptTokens,
+    outputTokens,
+    costSek,
+  };
+}
+
+Deno.serve(async (req) => {
+  if (req.method === 'OPTIONS') {
+    return new Response('ok', { headers: corsHeaders });
+  }
+
+  try {
+    const supabaseUrl = Deno.env.get('SUPABASE_URL') ?? '';
+    const anonKey = Deno.env.get('SUPABASE_ANON_KEY') ?? '';
+    const serviceRoleKey = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') ?? '';
+
+    const authHeader = req.headers.get('Authorization') ?? '';
+    if (!authHeader) {
+      return jsonResponse({ error: 'Inloggning krävs.' }, 401);
+    }
+
+    const userClient = createClient(supabaseUrl, anonKey, {
+      global: { headers: { Authorization: authHeader } },
+    });
+    const {
+      data: { user },
+      error: authErr,
+    } = await userClient.auth.getUser();
+
+    if (authErr || !user?.email) {
+      return jsonResponse({ error: 'Ogiltig session.' }, 401);
+    }
+
+    const adminClient = createClient(supabaseUrl, serviceRoleKey);
+    const email = user.email.toLowerCase();
+    const { data: allowed } = await adminClient
+      .from('allowed_users')
+      .select('email')
+      .eq('email', email)
+      .maybeSingle();
+
+    if (!allowed) {
+      return jsonResponse({ error: 'Den här e-postadressen saknar behörighet.' }, 403);
+    }
+
+    const body = (await req.json()) as ImportBody;
+    const sourceType = body.sourceType;
+
+    if (sourceType === 'url') {
+      const rawUrl = (body.url ?? '').trim();
+      const parsedUrl = new URL(rawUrl.startsWith('http') ? rawUrl : `https://${rawUrl}`);
+      if (parsedUrl.protocol !== 'http:' && parsedUrl.protocol !== 'https:') {
+        return jsonResponse({ error: 'Endast http- och https-länkar stöds.' }, 400);
+      }
+      if (isBlockedHostname(parsedUrl.hostname)) {
+        return jsonResponse({ error: 'Den adressen är inte tillåten.' }, 400);
+      }
+
+      const pageRes = await fetch(parsedUrl.toString(), {
+        headers: {
+          'User-Agent': 'Mozilla/5.0 (compatible; BaardsRecept/1.0)',
+          Accept: 'text/html,application/xhtml+xml',
+        },
+        signal: AbortSignal.timeout(10000),
+      });
+
+      if (!pageRes.ok) {
+        return jsonResponse({ error: `Kunde inte hämta sidan (HTTP ${pageRes.status}).` }, 400);
+      }
+
+      const html = await pageRes.text();
+      const jsonLd = tryExtractJsonLd(html, pageRes.url || parsedUrl.toString());
+
+      if (jsonLd) {
+        await adminClient.from('ai_usage').insert({
+          user_id: user.id,
+          user_email: email,
+          source_type: 'url',
+          used_ai: false,
+          model: null,
+          prompt_tokens: 0,
+          output_tokens: 0,
+          estimated_cost_sek: 0,
+        });
+
+        return jsonResponse({
+          usedAi: false,
+          method: 'json-ld',
+          recipe: jsonLd,
+        });
+      }
+
+      const plainText = stripHtmlTags(
+        html
+          .replace(/<script[\s\S]*?<\/script>/gi, ' ')
+          .replace(/<style[\s\S]*?<\/style>/gi, ' ')
+      );
+
+      const aiResult = await callGemini({ sourceType: 'url', text: plainText });
+      await adminClient.from('ai_usage').insert({
+        user_id: user.id,
+        user_email: email,
+        source_type: 'url',
+        used_ai: true,
+        model: aiResult.model,
+        prompt_tokens: aiResult.promptTokens,
+        output_tokens: aiResult.outputTokens,
+        estimated_cost_sek: aiResult.costSek,
+      });
+
+      return jsonResponse({
+        usedAi: true,
+        method: 'gemini',
+        recipe: { ...aiResult.recipe, source_url: parsedUrl.toString() },
+      });
+    }
+
+    const aiResult = await callGemini({
+      sourceType,
+      text: body.text,
+      base64Data: body.base64Data,
+      mimeType: body.mimeType,
+    });
+
+    await adminClient.from('ai_usage').insert({
+      user_id: user.id,
+      user_email: email,
+      source_type: sourceType,
+      used_ai: true,
+      model: aiResult.model,
+      prompt_tokens: aiResult.promptTokens,
+      output_tokens: aiResult.outputTokens,
+      estimated_cost_sek: aiResult.costSek,
+    });
+
+    return jsonResponse({
+      usedAi: true,
+      method: 'gemini',
+      recipe: aiResult.recipe,
+    });
+  } catch (err) {
+    const message = err instanceof Error ? err.message : 'Ett oväntat fel uppstod vid import.';
+    return jsonResponse({ error: message }, 400);
+  }
+});

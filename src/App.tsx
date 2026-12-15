@@ -71,6 +71,14 @@ export function App() {
                 }
               />
               <Route
+                path="/importera/granska"
+                element={
+                  <ProtectedApp>
+                    <RecipeEditPage />
+                  </ProtectedApp>
+                }
+              />
+              <Route
                 path="/importera"
                 element={
                   <ProtectedApp>
