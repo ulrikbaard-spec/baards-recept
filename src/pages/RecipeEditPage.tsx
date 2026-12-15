@@ -301,23 +301,33 @@ export function RecipeEditPage() {
   };
 
   return (
-    <form onSubmit={handleSubmit} className="px-5 pt-6 pb-8">
-      <div className="flex items-center gap-3">
+    <form onSubmit={handleSubmit} className="px-5 pt-2 pb-8">
+      <div className="sticky top-0 z-10 -mx-5 flex items-center justify-between gap-3 border-b border-[var(--line)]/70 bg-[var(--bg)]/95 px-5 py-3 backdrop-blur-sm">
+        <div className="flex min-w-0 items-center gap-3">
+          <button
+            type="button"
+            onClick={() => navigate(-1)}
+            aria-label="Tillbaka"
+            className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full border border-[var(--line2)] bg-[var(--surface)] text-[var(--ink)]"
+          >
+            <ArrowLeft size={19} />
+          </button>
+          <h1 className="font-serif-editorial truncate text-[24px] leading-tight font-medium text-[var(--ink)] sm:text-[28px]">
+            {isEditing
+              ? 'Redigera recept'
+              : isReview
+                ? 'Granska importerat recept'
+                : 'Nytt recept'}
+          </h1>
+        </div>
+
         <button
-          type="button"
-          onClick={() => navigate(-1)}
-          aria-label="Tillbaka"
-          className="flex h-10 w-10 items-center justify-center rounded-full border border-[var(--line2)] bg-[var(--surface)] text-[var(--ink)]"
+          type="submit"
+          disabled={saving}
+          className="inline-flex h-10 shrink-0 items-center justify-center rounded-full bg-[var(--acc)] px-5 text-[15px] font-semibold text-[var(--acc-ink)] transition-opacity hover:opacity-95 disabled:opacity-60"
         >
-          <ArrowLeft size={19} />
+          {saving ? 'Sparar...' : 'Spara'}
         </button>
-        <h1 className="font-serif-editorial text-[28px] font-medium text-[var(--ink)]">
-          {isEditing
-            ? 'Redigera recept'
-            : isReview
-              ? 'Granska importerat recept'
-              : 'Nytt recept'}
-        </h1>
       </div>
 
       {importMeta && (
