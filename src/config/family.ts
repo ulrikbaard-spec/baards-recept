@@ -1,6 +1,7 @@
 export const APP_NAME = 'Baards recept';
 export const FAMILY_NAME = 'Familjen Baard';
 export const FAMILY_PASSWORD = 'pom';
+export const SUPABASE_FAMILY_PASSWORD = 'pom-baards-recept';
 
 export const RECIPE_CATEGORIES = [
   'Förrätt',

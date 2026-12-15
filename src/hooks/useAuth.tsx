@@ -2,6 +2,7 @@ import React, { createContext, useCallback, useContext, useEffect, useState } fr
 import {
   getFamilyMemberByEmail,
   isAllowedEmail,
+  SUPABASE_FAMILY_PASSWORD,
   verifyFamilyCredentials,
   type FamilyMember,
 } from '@/config/family';
@@ -112,7 +113,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
       const { error } = await supabase.auth.signInWithPassword({
         email: check.member.email,
-        password,
+        password: SUPABASE_FAMILY_PASSWORD,
       });
 
       if (error) {
