@@ -1,0 +1,119 @@
+@import "tailwindcss";
+
+:root,
+[data-theme="light"] {
+  --bg: #F6F1E9;
+  --surface: #FFFDF9;
+  --surface2: #EFE7DC;
+  --line: #E6DCCF;
+  --line2: #DCCFBF;
+  --ink: #2A211B;
+  --muted: #6E6259;
+  --acc: #B4472A;
+  --acc-ink: #FFFFFF;
+  --acc-soft: #F4E1D7;
+  --acc-text: #8A3218;
+  --herb: #2F6A43;
+  --herb-soft: #E1EDE3;
+  --herb-text: #24573A;
+  --warn-soft: #FBEFD9;
+  --warn-text: #7A4E0C;
+  --danger: #B3261E;
+  --nav: #2A211B;
+  --nav-muted: #BDB2A5;
+  --scrim: rgba(30, 22, 16, 0.42);
+  --shadow: 0 1px 2px rgba(42, 33, 27, 0.05), 0 6px 20px rgba(42, 33, 27, 0.06);
+  --star-off: #DCCFBF;
+}
+
+[data-theme="dark"] {
+  --bg: #1A1613;
+  --surface: #25201C;
+  --surface2: #302924;
+  --line: #3A322B;
+  --line2: #4A3F36;
+  --ink: #F3EBE1;
+  --muted: #B5A899;
+  --acc: #E07A55;
+  --acc-ink: #1A1613;
+  --acc-soft: #45281E;
+  --acc-text: #F2A68A;
+  --herb: #86C79A;
+  --herb-soft: #22382A;
+  --herb-text: #A8DDB8;
+  --warn-soft: #3A2F1E;
+  --warn-text: #F0C97A;
+  --danger: #F08A80;
+  --nav: #0F0D0B;
+  --nav-muted: #9C9084;
+  --scrim: rgba(0, 0, 0, 0.6);
+  --shadow: 0 0 0 1px #332B25;
+  --star-off: #4A3F36;
+}
+
+@layer base {
+  html,
+  body {
+    margin: 0;
+    padding: 0;
+    min-height: 100%;
+    background-color: var(--bg);
+    color: var(--ink);
+    font-family: 'Figtree', system-ui, -apple-system, sans-serif;
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+  }
+
+  button {
+    cursor: pointer;
+  }
+
+  button:focus-visible,
+  input:focus-visible,
+  a:focus-visible {
+    outline: 2px solid var(--acc);
+    outline-offset: 2px;
+  }
+}
+
+.font-brand {
+  font-family: 'Bricolage Grotesque', 'Figtree', sans-serif;
+}
+
+.font-serif-editorial {
+  font-family: 'Newsreader', Georgia, serif;
+}
+
+.linne-shadow {
+  box-shadow: var(--shadow);
+}
+
+.no-scrollbar {
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
+
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+
+@keyframes br-rise {
+  from {
+    opacity: 0;
+    transform: translateY(10px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+.animate-br-rise {
+  animation: br-rise 0.24s ease-out both;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .animate-br-rise {
+    animation: none;
+  }
+}
