@@ -1,0 +1,57 @@
+import type { RecipeCategory } from '@/config/family';
+
+export interface RecipeIngredient {
+  id: string;
+  group_name: string | null;
+  quantity: number | null;
+  quantity_max: number | null;
+  unit: string | null;
+  item: string;
+  note: string | null;
+  original_text?: string | null;
+  sort_order: number;
+}
+
+export interface RecipeStep {
+  id: string;
+  step_number: number;
+  instruction: string;
+  duration_minutes: number | null;
+}
+
+export interface Recipe {
+  id: string;
+  title: string;
+  category: RecipeCategory;
+  tags: string[];
+  servings: number;
+  prep_minutes: number | null;
+  cook_minutes: number | null;
+  source_name: string | null;
+  source_url: string | null;
+  image_url: string | null;
+  image_path?: string | null;
+  notes: string | null;
+  ingredients: RecipeIngredient[];
+  steps: RecipeStep[];
+  created_by: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface RecipeDraft {
+  title: string;
+  category: RecipeCategory;
+  tags: string[];
+  servings: number;
+  prep_minutes: number | null;
+  cook_minutes: number | null;
+  source_name: string | null;
+  source_url: string | null;
+  image_url: string | null;
+  image_path?: string | null;
+  imageFile?: Blob | null;
+  notes: string | null;
+  ingredients: Omit<RecipeIngredient, 'id'>[];
+  steps: Omit<RecipeStep, 'id'>[];
+}

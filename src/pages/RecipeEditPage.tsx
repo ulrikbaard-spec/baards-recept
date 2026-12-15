@@ -1,0 +1,685 @@
+import React, { useEffect, useState } from 'react';
+import { useNavigate, useParams } from 'react-router-dom';
+import { ArrowLeft, ImagePlus, Plus, Trash2, X } from 'lucide-react';
+import { RECIPE_CATEGORIES, type RecipeCategory } from '@/config/family';
+import { useRecipes } from '@/hooks/useRecipes';
+import { processRecipeImage } from '@/lib/image';
+import { formatEditableQuantity, parseQuantityInput } from '@/lib/scaling';
+import { COMMON_UNITS } from '@/lib/units';
+
+interface IngredientFormRow {
+  key: string;
+  qtyText: string;
+  unit: string;
+  item: string;
+  note: string;
+  groupName: string;
+}
+
+interface StepFormRow {
+  key: string;
+  instruction: string;
+  durationText: string;
+}
+
+function makeRowKey(): string {
+  return Math.random().toString(36).slice(2, 10);
+}
+
+function emptyIngredientRow(): IngredientFormRow {
+  return {
+    key: makeRowKey(),
+    qtyText: '',
+    unit: '',
+    item: '',
+    note: '',
+    groupName: '',
+  };
+}
+
+function emptyStepRow(): StepFormRow {
+  return {
+    key: makeRowKey(),
+    instruction: '',
+    durationText: '',
+  };
+}
+
+export function RecipeEditPage() {
+  const { id } = useParams<{ id: string }>();
+  const isEditing = Boolean(id);
+  const navigate = useNavigate();
+  const { getRecipeById, addRecipe, editRecipe } = useRecipes();
+
+  const existing = isEditing ? getRecipeById(id) : undefined;
+
+  const [title, setTitle] = useState('');
+  const [category, setCategory] = useState<RecipeCategory>('Huvudrätt');
+  const [servingsText, setServingsText] = useState('4');
+  const [prepText, setPrepText] = useState('');
+  const [cookText, setCookText] = useState('');
+  const [tags, setTags] = useState<string[]>([]);
+  const [tagInput, setTagInput] = useState('');
+  const [sourceName, setSourceName] = useState('');
+  const [sourceUrl, setSourceUrl] = useState('');
+  const [notes, setNotes] = useState('');
+  const [imageUrl, setImageUrl] = useState<string | null>(null);
+  const [imagePath, setImagePath] = useState<string | null>(null);
+  const [imageFile, setImageFile] = useState<Blob | null>(null);
+  const [imageInfo, setImageInfo] = useState<string | null>(null);
+  const [ingredients, setIngredients] = useState<IngredientFormRow[]>([
+    emptyIngredientRow(),
+    emptyIngredientRow(),
+  ]);
+  const [steps, setSteps] = useState<StepFormRow[]>([emptyStepRow()]);
+  const [error, setError] = useState<string | null>(null);
+  const [saving, setSaving] = useState(false);
+  const [hydratedId, setHydratedId] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!existing || hydratedId === existing.id) return;
+    setHydratedId(existing.id);
+    setTitle(existing.title);
+    setCategory(existing.category);
+    setServingsText(String(existing.servings));
+    setPrepText(existing.prep_minutes !== null ? String(existing.prep_minutes) : '');
+    setCookText(existing.cook_minutes !== null ? String(existing.cook_minutes) : '');
+    setTags(existing.tags);
+    setSourceName(existing.source_name ?? '');
+    setSourceUrl(existing.source_url ?? '');
+    setNotes(existing.notes ?? '');
+    setImageUrl(existing.image_url);
+    setImagePath(existing.image_path ?? null);
+    setImageFile(null);
+    setIngredients(
+      existing.ingredients.length > 0
+        ? existing.ingredients.map((ing) => ({
+            key: ing.id || makeRowKey(),
+            qtyText: formatEditableQuantity(ing.quantity, ing.quantity_max),
+            unit: ing.unit ?? '',
+            item: ing.item,
+            note: ing.note ?? '',
+            groupName: ing.group_name ?? '',
+          }))
+        : [emptyIngredientRow()]
+    );
+    setSteps(
+      existing.steps.length > 0
+        ? existing.steps.map((step) => ({
+            key: step.id || makeRowKey(),
+            instruction: step.instruction,
+            durationText:
+              step.duration_minutes !== null ? String(step.duration_minutes) : '',
+          }))
+        : [emptyStepRow()]
+    );
+  }, [existing, hydratedId]);
+
+  const handleImagePick = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    setError(null);
+    try {
+      const processed = await processRecipeImage(file, {
+        maxEdge: 1600,
+        quality: 0.8,
+      });
+      setImageUrl(processed.dataUrl);
+      setImageFile(processed.blob);
+      setImagePath(null);
+      const kb = Math.max(1, Math.round(processed.sizeBytes / 1024));
+      setImageInfo(
+        `Bild optimerad (${processed.width}×${processed.height} px · ${kb} KB · EXIF-data borttagen)`
+      );
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Kunde inte läsa bilden.');
+    }
+  };
+
+  const handleAddTag = () => {
+    const clean = tagInput.trim();
+    if (!clean) return;
+    if (!tags.some((t) => t.toLowerCase() === clean.toLowerCase())) {
+      setTags((prev) => [...prev, clean]);
+    }
+    setTagInput('');
+  };
+
+  const handleSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setError(null);
+
+    if (!title.trim()) {
+      setError('Skriv in en titel på receptet.');
+      return;
+    }
+
+    const cleanedIngredients = ingredients
+      .filter((row) => row.item.trim().length > 0)
+      .map((row, idx) => {
+        const parsedQty = parseQuantityInput(row.qtyText);
+        return {
+          group_name: row.groupName.trim() || null,
+          quantity: parsedQty.quantity,
+          quantity_max: parsedQty.quantity_max,
+          unit: row.unit.trim() || null,
+          item: row.item.trim(),
+          note: row.note.trim() || null,
+          sort_order: idx,
+        };
+      });
+
+    const cleanedSteps = steps
+      .filter((row) => row.instruction.trim().length > 0)
+      .map((row, idx) => {
+        const parsedDur = Number(row.durationText.trim());
+        return {
+          step_number: idx + 1,
+          instruction: row.instruction.trim(),
+          duration_minutes:
+            row.durationText.trim() && Number.isFinite(parsedDur) && parsedDur >= 0
+              ? Math.round(parsedDur)
+              : null,
+        };
+      });
+
+    if (cleanedIngredients.length === 0) {
+      setError('Lägg till minst en ingrediens.');
+      return;
+    }
+
+    if (cleanedSteps.length === 0) {
+      setError('Lägg till minst ett tillagningssteg.');
+      return;
+    }
+
+    const servingsNum = Math.min(12, Math.max(1, Number(servingsText) || 4));
+    const prepNum = prepText.trim() ? Math.max(0, Number(prepText) || 0) : null;
+    const cookNum = cookText.trim() ? Math.max(0, Number(cookText) || 0) : null;
+
+    setSaving(true);
+    try {
+      const draft = {
+        title: title.trim(),
+        category,
+        tags,
+        servings: servingsNum,
+        prep_minutes: prepNum,
+        cook_minutes: cookNum,
+        source_name: sourceName.trim() || null,
+        source_url: sourceUrl.trim() || null,
+        image_url: imageUrl,
+        image_path: imagePath,
+        imageFile,
+        notes: notes.trim() || null,
+        ingredients: cleanedIngredients,
+        steps: cleanedSteps,
+      };
+
+      const saved =
+        isEditing && id ? await editRecipe(id, draft) : await addRecipe(draft);
+
+      navigate(`/recept/${saved.id}`, { replace: true });
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Kunde inte spara receptet.');
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  return (
+    <form onSubmit={handleSubmit} className="px-5 pt-6 pb-8">
+      <div className="flex items-center gap-3">
+        <button
+          type="button"
+          onClick={() => navigate(-1)}
+          aria-label="Tillbaka"
+          className="flex h-10 w-10 items-center justify-center rounded-full border border-[var(--line2)] bg-[var(--surface)] text-[var(--ink)]"
+        >
+          <ArrowLeft size={19} />
+        </button>
+        <h1 className="font-serif-editorial text-[28px] font-medium text-[var(--ink)]">
+          {isEditing ? 'Redigera recept' : 'Nytt recept'}
+        </h1>
+      </div>
+
+      <datalist id="baards-units-list">
+        {COMMON_UNITS.map((u) => (
+          <option key={u} value={u} />
+        ))}
+      </datalist>
+
+      <div className="mt-5 space-y-5">
+        <div>
+          <div className="relative h-44 overflow-hidden rounded-[20px] border border-[var(--line)] bg-[var(--surface2)]">
+            {imageUrl ? (
+              <img
+                src={imageUrl}
+                alt="Förhandsvisning"
+                className="h-full w-full object-cover"
+              />
+            ) : (
+              <div className="flex h-full flex-col items-center justify-center gap-1.5 text-[var(--muted)]">
+                <ImagePlus size={28} strokeWidth={1.6} />
+                <span className="text-[14px]">Ingen bild vald</span>
+              </div>
+            )}
+
+            <div className="absolute right-2.5 bottom-2.5 flex gap-2">
+              <label className="inline-flex h-10 cursor-pointer items-center gap-1.5 rounded-full bg-[rgba(255,253,249,0.94)] px-3.5 text-[14px] font-semibold text-[#2A211B] shadow-sm">
+                <ImagePlus size={15} />
+                <span>{imageUrl ? 'Byt foto' : 'Välj foto'}</span>
+                <input
+                  type="file"
+                  accept="image/*"
+                  onChange={(e) => void handleImagePick(e)}
+                  className="hidden"
+                />
+              </label>
+
+              {imageUrl && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setImageUrl(null);
+                    setImagePath(null);
+                    setImageFile(null);
+                    setImageInfo(null);
+                  }}
+                  aria-label="Ta bort bild"
+                  className="flex h-10 w-10 items-center justify-center rounded-full bg-[rgba(255,253,249,0.94)] text-[#2A211B] shadow-sm"
+                >
+                  <Trash2 size={15} />
+                </button>
+              )}
+            </div>
+          </div>
+
+          {imageInfo && (
+            <p className="mt-1.5 text-[12px] font-medium text-[var(--herb-text)]">
+              {imageInfo}
+            </p>
+          )}
+        </div>
+
+        <div className="space-y-1.5">
+          <label htmlFor="recipe-title" className="block text-[14px] font-bold text-[var(--ink)]">
+            Titel
+          </label>
+          <input
+            id="recipe-title"
+            type="text"
+            value={title}
+            onChange={(e) => setTitle(e.target.value)}
+            placeholder="T.ex. Mammas köttbullar"
+            className="font-serif-editorial h-[52px] w-full rounded-2xl border border-[var(--line2)] bg-[var(--surface)] px-3.5 text-[21px] text-[var(--ink)] outline-none placeholder:text-[var(--muted)]"
+          />
+        </div>
+
+        <div className="space-y-1.5">
+          <label htmlFor="recipe-category" className="block text-[14px] font-bold text-[var(--ink)]">
+            Kategori
+          </label>
+          <select
+            id="recipe-category"
+            value={category}
+            onChange={(e) => setCategory(e.target.value as RecipeCategory)}
+            className="h-[50px] w-full rounded-2xl border border-[var(--line2)] bg-[var(--surface)] px-3.5 text-[16px] text-[var(--ink)] outline-none"
+          >
+            {RECIPE_CATEGORIES.map((cat) => (
+              <option key={cat} value={cat}>
+                {cat}
+              </option>
+            ))}
+          </select>
+        </div>
+
+        <div className="grid grid-cols-3 gap-2">
+          <div className="space-y-1.5">
+            <label htmlFor="recipe-servings" className="block text-[13px] font-bold text-[var(--ink)]">
+              Portioner
+            </label>
+            <input
+              id="recipe-servings"
+              type="number"
+              min={1}
+              max={12}
+              value={servingsText}
+              onChange={(e) => setServingsText(e.target.value)}
+              className="h-12 w-full rounded-2xl border border-[var(--line2)] bg-[var(--surface)] px-3 text-[16px] text-[var(--ink)] outline-none"
+            />
+          </div>
+
+          <div className="space-y-1.5">
+            <label htmlFor="recipe-prep" className="block text-[13px] font-bold text-[var(--ink)]">
+              Förberedelse (min)
+            </label>
+            <input
+              id="recipe-prep"
+              type="number"
+              min={0}
+              placeholder="15"
+              value={prepText}
+              onChange={(e) => setPrepText(e.target.value)}
+              className="h-12 w-full rounded-2xl border border-[var(--line2)] bg-[var(--surface)] px-3 text-[16px] text-[var(--ink)] outline-none placeholder:text-[var(--muted)]"
+            />
+          </div>
+
+          <div className="space-y-1.5">
+            <label htmlFor="recipe-cook" className="block text-[13px] font-bold text-[var(--ink)]">
+              Tillagning (min)
+            </label>
+            <input
+              id="recipe-cook"
+              type="number"
+              min={0}
+              placeholder="25"
+              value={cookText}
+              onChange={(e) => setCookText(e.target.value)}
+              className="h-12 w-full rounded-2xl border border-[var(--line2)] bg-[var(--surface)] px-3 text-[16px] text-[var(--ink)] outline-none placeholder:text-[var(--muted)]"
+            />
+          </div>
+        </div>
+
+        <section>
+          <div className="mb-1.5 flex items-baseline justify-between">
+            <h2 className="font-serif-editorial text-[24px] font-medium text-[var(--ink)]">
+              Ingredienser
+            </h2>
+            <span className="text-[12px] text-[var(--muted)]">
+              T.ex. ”2–3” eller ”1,5”
+            </span>
+          </div>
+
+          <div className="divide-y divide-[var(--line)]">
+            {ingredients.map((row, idx) => (
+              <div key={row.key} className="space-y-1.5 py-2.5">
+                <div className="grid grid-cols-[68px_68px_1fr_36px] gap-1.5">
+                  <input
+                    type="text"
+                    aria-label={`Mängd rad ${idx + 1}`}
+                    placeholder="Mängd"
+                    value={row.qtyText}
+                    onChange={(e) =>
+                      setIngredients((prev) =>
+                        prev.map((r) =>
+                          r.key === row.key ? { ...r, qtyText: e.target.value } : r
+                        )
+                      )
+                    }
+                    className="h-11 min-w-0 rounded-xl border border-[var(--line2)] bg-[var(--surface)] px-2 text-[15px] font-bold text-[var(--ink)] outline-none placeholder:font-normal placeholder:text-[var(--muted)]"
+                  />
+                  <input
+                    type="text"
+                    list="baards-units-list"
+                    aria-label={`Enhet rad ${idx + 1}`}
+                    placeholder="Enhet"
+                    value={row.unit}
+                    onChange={(e) =>
+                      setIngredients((prev) =>
+                        prev.map((r) =>
+                          r.key === row.key ? { ...r, unit: e.target.value } : r
+                        )
+                      )
+                    }
+                    className="h-11 min-w-0 rounded-xl border border-[var(--line2)] bg-[var(--surface)] px-2 text-[15px] text-[var(--ink)] outline-none placeholder:text-[var(--muted)]"
+                  />
+                  <input
+                    type="text"
+                    aria-label={`Ingrediens rad ${idx + 1}`}
+                    placeholder="Ingrediens"
+                    value={row.item}
+                    onChange={(e) =>
+                      setIngredients((prev) =>
+                        prev.map((r) =>
+                          r.key === row.key ? { ...r, item: e.target.value } : r
+                        )
+                      )
+                    }
+                    className="h-11 min-w-0 rounded-xl border border-[var(--line2)] bg-[var(--surface)] px-2.5 text-[15px] text-[var(--ink)] outline-none placeholder:text-[var(--muted)]"
+                  />
+                  <button
+                    type="button"
+                    aria-label="Ta bort ingrediens"
+                    onClick={() =>
+                      setIngredients((prev) =>
+                        prev.length > 1
+                          ? prev.filter((r) => r.key !== row.key)
+                          : [emptyIngredientRow()]
+                      )
+                    }
+                    className="flex h-11 items-center justify-center text-[var(--muted)] hover:text-[var(--danger)]"
+                  >
+                    <X size={17} />
+                  </button>
+                </div>
+
+                <div className="grid grid-cols-2 gap-1.5 pr-10">
+                  <input
+                    type="text"
+                    placeholder="Notering (t.ex. finhackad)"
+                    value={row.note}
+                    onChange={(e) =>
+                      setIngredients((prev) =>
+                        prev.map((r) =>
+                          r.key === row.key ? { ...r, note: e.target.value } : r
+                        )
+                      )
+                    }
+                    className="h-9 min-w-0 rounded-xl border border-dashed border-[var(--line2)] bg-transparent px-2.5 text-[13px] text-[var(--muted)] outline-none placeholder:text-[var(--muted)]/80"
+                  />
+                  <input
+                    type="text"
+                    placeholder="Grupp (t.ex. Sås)"
+                    value={row.groupName}
+                    onChange={(e) =>
+                      setIngredients((prev) =>
+                        prev.map((r) =>
+                          r.key === row.key ? { ...r, groupName: e.target.value } : r
+                        )
+                      )
+                    }
+                    className="h-9 min-w-0 rounded-xl border border-dashed border-[var(--line2)] bg-transparent px-2.5 text-[13px] text-[var(--muted)] outline-none placeholder:text-[var(--muted)]/80"
+                  />
+                </div>
+              </div>
+            ))}
+          </div>
+
+          <button
+            type="button"
+            onClick={() => setIngredients((prev) => [...prev, emptyIngredientRow()])}
+            className="mt-2 inline-flex h-10 items-center gap-1.5 rounded-full border border-[var(--line2)] px-4 text-[14px] font-semibold text-[var(--ink)] hover:bg-[var(--surface2)]"
+          >
+            <Plus size={15} />
+            Lägg till ingrediens
+          </button>
+        </section>
+
+        <section>
+          <h2 className="font-serif-editorial mb-2 text-[24px] font-medium text-[var(--ink)]">
+            Gör så här
+          </h2>
+
+          <div className="space-y-2.5">
+            {steps.map((step, idx) => (
+              <div
+                key={step.key}
+                className="grid grid-cols-[32px_1fr_36px] items-start gap-2"
+              >
+                <div className="font-serif-editorial mt-2 flex h-8 w-8 items-center justify-center rounded-full border-[1.5px] border-[var(--acc)] text-[16px] text-[var(--acc)]">
+                  {idx + 1}
+                </div>
+                <div className="space-y-1.5">
+                  <textarea
+                    rows={3}
+                    placeholder={`Beskriv steg ${idx + 1}...`}
+                    value={step.instruction}
+                    onChange={(e) =>
+                      setSteps((prev) =>
+                        prev.map((s) =>
+                          s.key === step.key ? { ...s, instruction: e.target.value } : s
+                        )
+                      )
+                    }
+                    className="w-full rounded-2xl border border-[var(--line2)] bg-[var(--surface)] px-3 py-2.5 text-[15px] leading-relaxed text-[var(--ink)] outline-none placeholder:text-[var(--muted)]"
+                  />
+                  <input
+                    type="number"
+                    min={0}
+                    placeholder="Stegtid i min (valfritt)"
+                    value={step.durationText}
+                    onChange={(e) =>
+                      setSteps((prev) =>
+                        prev.map((s) =>
+                          s.key === step.key
+                            ? { ...s, durationText: e.target.value }
+                            : s
+                        )
+                      )
+                    }
+                    className="h-9 w-48 rounded-xl border border-dashed border-[var(--line2)] bg-transparent px-2.5 text-[13px] text-[var(--muted)] outline-none placeholder:text-[var(--muted)]/80"
+                  />
+                </div>
+                <button
+                  type="button"
+                  aria-label="Ta bort steg"
+                  onClick={() =>
+                    setSteps((prev) =>
+                      prev.length > 1
+                        ? prev.filter((s) => s.key !== step.key)
+                        : [emptyStepRow()]
+                    )
+                  }
+                  className="flex h-11 items-center justify-center text-[var(--muted)] hover:text-[var(--danger)]"
+                >
+                  <X size={17} />
+                </button>
+              </div>
+            ))}
+          </div>
+
+          <button
+            type="button"
+            onClick={() => setSteps((prev) => [...prev, emptyStepRow()])}
+            className="mt-3 inline-flex h-10 items-center gap-1.5 rounded-full border border-[var(--line2)] px-4 text-[14px] font-semibold text-[var(--ink)] hover:bg-[var(--surface2)]"
+          >
+            <Plus size={15} />
+            Lägg till steg
+          </button>
+        </section>
+
+        <section className="space-y-2">
+          <div className="text-[14px] font-bold text-[var(--ink)]">Taggar</div>
+          <div className="flex flex-wrap gap-1.5">
+            {tags.map((tag) => (
+              <span
+                key={tag}
+                className="inline-flex h-8 items-center gap-1 rounded-full bg-[var(--surface2)] pr-1.5 pl-3 text-[13px] font-semibold text-[var(--ink)]"
+              >
+                {tag}
+                <button
+                  type="button"
+                  onClick={() => setTags((prev) => prev.filter((t) => t !== tag))}
+                  aria-label={`Ta bort taggen ${tag}`}
+                  className="flex h-6 w-6 items-center justify-center rounded-full text-[var(--muted)] hover:text-[var(--ink)]"
+                >
+                  <X size={13} />
+                </button>
+              </span>
+            ))}
+          </div>
+          <div className="flex gap-2">
+            <input
+              type="text"
+              value={tagInput}
+              onChange={(e) => setTagInput(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter') {
+                  e.preventDefault();
+                  handleAddTag();
+                }
+              }}
+              placeholder="Ny tagg, t.ex. Snabb eller Vegetarisk"
+              className="h-11 min-w-0 flex-1 rounded-xl border border-[var(--line2)] bg-[var(--surface)] px-3 text-[15px] text-[var(--ink)] outline-none placeholder:text-[var(--muted)]"
+            />
+            <button
+              type="button"
+              onClick={handleAddTag}
+              className="h-11 rounded-xl border border-[var(--line2)] bg-[var(--surface)] px-4 text-[14px] font-semibold text-[var(--ink)]"
+            >
+              Lägg till
+            </button>
+          </div>
+        </section>
+
+        <section className="space-y-3">
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+            <div className="space-y-1">
+              <label htmlFor="recipe-source-name" className="block text-[13px] font-bold text-[var(--ink)]">
+                Källa (valfritt)
+              </label>
+              <input
+                id="recipe-source-name"
+                type="text"
+                value={sourceName}
+                onChange={(e) => setSourceName(e.target.value)}
+                placeholder="T.ex. ICA eller Mormors kokbok"
+                className="h-11 w-full rounded-xl border border-[var(--line2)] bg-[var(--surface)] px-3 text-[15px] text-[var(--ink)] outline-none placeholder:text-[var(--muted)]"
+              />
+            </div>
+
+            <div className="space-y-1">
+              <label htmlFor="recipe-source-url" className="block text-[13px] font-bold text-[var(--ink)]">
+                Webbadress (valfritt)
+              </label>
+              <input
+                id="recipe-source-url"
+                type="url"
+                value={sourceUrl}
+                onChange={(e) => setSourceUrl(e.target.value)}
+                placeholder="https://..."
+                className="h-11 w-full rounded-xl border border-[var(--line2)] bg-[var(--surface)] px-3 text-[15px] text-[var(--ink)] outline-none placeholder:text-[var(--muted)]"
+              />
+            </div>
+          </div>
+
+          <div className="space-y-1">
+            <label htmlFor="recipe-notes" className="block text-[13px] font-bold text-[var(--ink)]">
+              Anteckningar (valfritt)
+            </label>
+            <textarea
+              id="recipe-notes"
+              rows={2}
+              value={notes}
+              onChange={(e) => setNotes(e.target.value)}
+              placeholder="Tips eller små ändringar som brukar bli goda..."
+              className="w-full rounded-2xl border border-[var(--line2)] bg-[var(--surface)] px-3 py-2.5 text-[15px] text-[var(--ink)] outline-none placeholder:text-[var(--muted)]"
+            />
+          </div>
+        </section>
+
+        {error && (
+          <div
+            role="alert"
+            className="rounded-2xl bg-[var(--warn-soft)] px-4 py-3 text-[14px] font-medium text-[var(--warn-text)]"
+          >
+            {error}
+          </div>
+        )}
+
+        <button
+          type="submit"
+          disabled={saving}
+          className="flex h-[54px] w-full items-center justify-center rounded-full bg-[var(--acc)] text-[17px] font-semibold text-[var(--acc-ink)] transition-opacity hover:opacity-95 disabled:opacity-60"
+        >
+          {saving
+            ? 'Sparar...'
+            : isEditing
+              ? 'Spara ändringar'
+              : 'Spara recept'}
+        </button>
+      </div>
+    </form>
+  );
+}

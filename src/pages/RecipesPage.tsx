@@ -1,80 +1,38 @@
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
-import { Check, Clock, Search, Star, X } from 'lucide-react';
+import { Clock, Plus, Search, X } from 'lucide-react';
 import { FAMILY_NAME, RECIPE_CATEGORIES, type RecipeCategory } from '@/config/family';
 import { useAuth } from '@/hooks/useAuth';
+import { useRecipes } from '@/hooks/useRecipes';
 
-interface SampleRecipe {
-  id: string;
-  title: string;
-  category: RecipeCategory;
-  minutes: number;
-  rating: number;
-  tried: boolean;
-  lastCooked: string;
-  image: string | null;
-  initials: string;
+function getInitials(title: string): string {
+  const words = title.trim().split(/\s+/).filter(Boolean);
+  if (words.length === 0) return 'BR';
+  if (words.length === 1) return words[0].slice(0, 2).toUpperCase();
+  return `${words[0][0]}${words[1][0]}`.toUpperCase();
 }
-
-// Exempelrecept för Steg 1 — ersätts med riktig Supabase-databas i Steg 2 & 4
-const SAMPLE_RECIPES: readonly SampleRecipe[] = [
-  {
-    id: 'bowl',
-    title: 'Rostad grönsaksskål med quinoa & tahinidressing',
-    category: 'Huvudrätt',
-    minutes: 45,
-    rating: 4.3,
-    tried: true,
-    lastCooked: '9 dgr sedan',
-    image: 'https://images.unsplash.com/photo-1512621776951-a57141f2eefd?w=400&q=70&auto=format&fit=crop',
-    initials: 'RG',
-  },
-  {
-    id: 'pasta',
-    title: 'Pasta med kyckling och soltorkade tomater',
-    category: 'Huvudrätt',
-    minutes: 35,
-    rating: 4.0,
-    tried: true,
-    lastCooked: '12 dgr sedan',
-    image: 'https://images.unsplash.com/photo-1473093295043-cdd812d0e601?w=400&q=70&auto=format&fit=crop',
-    initials: 'PK',
-  },
-  {
-    id: 'skagen',
-    title: 'Toast Skagen',
-    category: 'Förrätt',
-    minutes: 25,
-    rating: 4.8,
-    tried: false,
-    lastCooked: 'Ej lagad än',
-    image: null,
-    initials: 'TS',
-  },
-  {
-    id: 'kladdkaka',
-    title: 'Kladdkaka med vispad grädde',
-    category: 'Bakning',
-    minutes: 28,
-    rating: 5.0,
-    tried: true,
-    lastCooked: '2 mån sedan',
-    image: 'https://images.unsplash.com/photo-1606313564200-e75d5e30476c?w=400&q=70&auto=format&fit=crop',
-    initials: 'KK',
-  },
-];
 
 export function RecipesPage() {
   const { member } = useAuth();
+  const { recipes, loading, error } = useRecipes();
   const [query, setQuery] = useState('');
   const [selectedCategory, setSelectedCategory] = useState<'Alla' | RecipeCategory>('Alla');
-  const [previewNotice, setPreviewNotice] = useState<string | null>(null);
 
-  const filtered = SAMPLE_RECIPES.filter((recipe) => {
+  const trimmedQuery = query.trim().toLowerCase();
+
+  const filtered = recipes.filter((recipe) => {
     const matchesCategory =
       selectedCategory === 'Alla' || recipe.category === selectedCategory;
-    const matchesQuery = recipe.title.toLowerCase().includes(query.trim().toLowerCase());
-    return matchesCategory && matchesQuery;
+
+    if (!matchesCategory) return false;
+    if (!trimmedQuery) return true;
+
+    const inTitle = recipe.title.toLowerCase().includes(trimmedQuery);
+    const inTags = recipe.tags.some((t) => t.toLowerCase().includes(trimmedQuery));
+    const inIngredients = recipe.ingredients.some((i) =>
+      i.item.toLowerCase().includes(trimmedQuery)
+    );
+    return inTitle || inTags || inIngredients;
   });
 
   return (
@@ -104,7 +62,7 @@ export function RecipesPage() {
             type="search"
             value={query}
             onChange={(e) => setQuery(e.target.value)}
-            placeholder="Sök recept, ingrediens..."
+            placeholder="Sök recept, ingrediens eller tagg..."
             className="min-w-0 flex-1 bg-transparent text-[16px] text-[var(--ink)] outline-none placeholder:text-[var(--muted)]"
           />
           {query && (
@@ -140,101 +98,120 @@ export function RecipesPage() {
         })}
       </div>
 
-      <div className="mt-3 flex items-center justify-between px-5 text-[14px] text-[var(--muted)]">
-        <span>
-          {filtered.length} {filtered.length === 1 ? 'exempelrecept' : 'exempelrecept'} (Steg 1)
+      <div className="mt-3.5 flex items-center justify-between px-5">
+        <span className="text-[14px] text-[var(--muted)]">
+          {loading ? 'Hämtar recept...' : `${filtered.length} recept`}
         </span>
+
+        <Link
+          to="/recept/nytt"
+          className="inline-flex h-9 items-center gap-1 rounded-full bg-[var(--acc-soft)] px-3.5 text-[13px] font-bold text-[var(--acc-text)] transition-opacity hover:opacity-90"
+        >
+          <Plus size={15} strokeWidth={2.4} />
+          Nytt recept
+        </Link>
       </div>
 
-      {previewNotice && (
-        <div className="mx-5 mt-3 flex items-center justify-between gap-3 rounded-2xl bg-[var(--acc-soft)] px-4 py-3 text-[14px] font-medium text-[var(--acc-text)]">
-          <span>{previewNotice}</span>
-          <button
-            type="button"
-            onClick={() => setPreviewNotice(null)}
-            aria-label="Stäng meddelande"
-            className="shrink-0 p-1"
-          >
-            <X size={16} />
-          </button>
+      {error && (
+        <div
+          role="alert"
+          className="mx-5 mt-3 rounded-2xl bg-[var(--warn-soft)] px-4 py-3 text-[14px] font-medium text-[var(--warn-text)]"
+        >
+          {error}
         </div>
       )}
 
-      {filtered.length > 0 ? (
+      {!loading && filtered.length > 0 ? (
         <div className="mt-2.5 flex flex-col gap-2.5 px-5">
-          {filtered.map((recipe) => (
-            <button
-              key={recipe.id}
-              type="button"
-              onClick={() =>
-                setPreviewNotice(
-                  `"${recipe.title}" — receptdetaljer, portionsskalning och svenska/US-mått byggs i Steg 2.`
-                )
-              }
-              className="linne-shadow flex gap-3.5 rounded-[20px] bg-[var(--surface)] p-2.5 text-left transition-colors hover:bg-[var(--surface2)]/40"
-            >
-              <div className="relative h-24 w-24 shrink-0 overflow-hidden rounded-[14px] bg-[var(--surface2)]">
-                {recipe.image ? (
-                  <img
-                    src={recipe.image}
-                    alt={recipe.title}
-                    className="h-full w-full object-cover"
-                    loading="lazy"
-                  />
-                ) : (
-                  <div className="flex h-full w-full items-center justify-center">
-                    <span className="font-serif-editorial flex h-[60px] w-[60px] items-center justify-center rounded-full border-[1.5px] border-[var(--line2)] text-[22px] italic text-[var(--muted)]">
-                      {recipe.initials}
-                    </span>
-                  </div>
-                )}
-              </div>
+          {filtered.map((recipe) => {
+            const totalMinutes =
+              (recipe.prep_minutes ?? 0) + (recipe.cook_minutes ?? 0) || null;
+            const initials = getInitials(recipe.title);
 
-              <div className="flex min-w-0 flex-1 flex-col justify-center gap-1 pr-1">
-                <h2 className="font-serif-editorial text-[20px] leading-[1.18] font-medium text-[var(--ink)]">
-                  {recipe.title}
-                </h2>
-                <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-[14px] text-[var(--muted)]">
-                  <span>{recipe.category}</span>
-                  <span className="inline-flex items-center gap-1 whitespace-nowrap">
-                    <Clock size={14} />
-                    {recipe.minutes} min
-                  </span>
-                  <span className="inline-flex items-center gap-1 font-bold text-[var(--ink)] whitespace-nowrap">
-                    <Star size={14} className="fill-[var(--acc)] text-[var(--acc)]" />
-                    {recipe.rating.toFixed(1)}
-                  </span>
-                </div>
-                <div className="flex items-center gap-2 text-[13px] text-[var(--muted)]">
-                  {recipe.tried && (
-                    <span className="inline-flex h-[22px] items-center gap-1 rounded-full bg-[var(--herb-soft)] px-2 text-[12px] font-bold text-[var(--herb-text)]">
-                      <Check size={11} strokeWidth={3} />
-                      Provat
-                    </span>
+            return (
+              <Link
+                key={recipe.id}
+                to={`/recept/${recipe.id}`}
+                className="linne-shadow flex gap-3.5 rounded-[20px] bg-[var(--surface)] p-2.5 text-left transition-colors hover:bg-[var(--surface2)]/40"
+              >
+                <div className="relative h-24 w-24 shrink-0 overflow-hidden rounded-[14px] bg-[var(--surface2)]">
+                  {recipe.image_url ? (
+                    <img
+                      src={recipe.image_url}
+                      alt={recipe.title}
+                      className="h-full w-full object-cover"
+                      loading="lazy"
+                    />
+                  ) : (
+                    <div className="flex h-full w-full items-center justify-center">
+                      <span className="font-serif-editorial flex h-[60px] w-[60px] items-center justify-center rounded-full border-[1.5px] border-[var(--line2)] text-[22px] italic text-[var(--muted)]">
+                        {initials}
+                      </span>
+                    </div>
                   )}
-                  <span>{recipe.lastCooked}</span>
                 </div>
-              </div>
-            </button>
-          ))}
+
+                <div className="flex min-w-0 flex-1 flex-col justify-center gap-1.5 pr-1">
+                  <h2 className="font-serif-editorial text-[20px] leading-[1.18] font-medium text-[var(--ink)]">
+                    {recipe.title}
+                  </h2>
+
+                  <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-[14px] text-[var(--muted)]">
+                    <span>{recipe.category}</span>
+                    {totalMinutes !== null && (
+                      <span className="inline-flex items-center gap-1 whitespace-nowrap">
+                        <Clock size={14} />
+                        {totalMinutes} min
+                      </span>
+                    )}
+                    <span>{recipe.ingredients.length} ingredienser</span>
+                  </div>
+
+                  {recipe.tags.length > 0 && (
+                    <div className="flex flex-wrap gap-1">
+                      {recipe.tags.slice(0, 3).map((tag) => (
+                        <span
+                          key={tag}
+                          className="rounded-full bg-[var(--surface2)] px-2 py-0.5 text-[11px] font-semibold text-[var(--muted)]"
+                        >
+                          {tag}
+                        </span>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              </Link>
+            );
+          })}
         </div>
-      ) : (
+      ) : !loading ? (
         <div className="mx-5 mt-6 rounded-[22px] border-[1.5px] border-dashed border-[var(--line2)] px-5 py-8 text-center">
           <div className="font-serif-editorial text-[22px] text-[var(--ink)]">
-            Inga recept matchade sökningen
+            {recipes.length === 0
+              ? 'Inga recept inlagda än'
+              : 'Inga recept matchade sökningen'}
           </div>
-          <button
-            type="button"
-            onClick={() => {
-              setQuery('');
-              setSelectedCategory('Alla');
-            }}
-            className="mt-3 h-11 rounded-full border border-[var(--line2)] bg-[var(--surface)] px-5 text-[15px] font-semibold text-[var(--ink)]"
-          >
-            Visa alla recept
-          </button>
+          {recipes.length === 0 ? (
+            <Link
+              to="/recept/nytt"
+              className="mt-3 inline-flex h-11 items-center rounded-full bg-[var(--acc)] px-5 text-[15px] font-semibold text-[var(--acc-ink)]"
+            >
+              Lägg till första receptet
+            </Link>
+          ) : (
+            <button
+              type="button"
+              onClick={() => {
+                setQuery('');
+                setSelectedCategory('Alla');
+              }}
+              className="mt-3 h-11 rounded-full border border-[var(--line2)] bg-[var(--surface)] px-5 text-[15px] font-semibold text-[var(--ink)]"
+            >
+              Visa alla recept
+            </button>
+          )}
         </div>
-      )}
+      ) : null}
     </div>
   );
 }

@@ -1,11 +1,13 @@
 import { useState } from 'react';
+import { useNavigate } from 'react-router-dom';
 import { Camera, ChevronRight, FileText, Link2, PenLine, Type, X } from 'lucide-react';
 
 interface ImportSource {
   id: string;
   label: string;
   subtitle: string;
-  stepInfo: string;
+  stepInfo?: string;
+  to?: string;
   icon: typeof Link2;
   accentSoft?: boolean;
 }
@@ -44,12 +46,13 @@ const SOURCES: readonly ImportSource[] = [
     id: 'manual',
     label: 'Skriv in manuellt',
     subtitle: 'Skapa ett eget familjerecept från grunden',
-    stepInfo: 'Manuell receptskapare med ingredienser och bilder byggs i Steg 2.',
+    to: '/recept/nytt',
     icon: PenLine,
   },
 ];
 
 export function ImportPage() {
+  const navigate = useNavigate();
   const [selectedInfo, setSelectedInfo] = useState<string | null>(null);
 
   return (
@@ -82,7 +85,13 @@ export function ImportPage() {
             <button
               key={source.id}
               type="button"
-              onClick={() => setSelectedInfo(source.stepInfo)}
+              onClick={() => {
+                if (source.to) {
+                  navigate(source.to);
+                } else if (source.stepInfo) {
+                  setSelectedInfo(source.stepInfo);
+                }
+              }}
               className="linne-shadow flex items-center gap-3.5 rounded-[20px] bg-[var(--surface)] p-3.5 text-left transition-colors hover:bg-[var(--surface2)]/40"
             >
               <span

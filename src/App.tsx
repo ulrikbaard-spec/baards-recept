@@ -3,10 +3,13 @@ import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom';
 import { AppShell } from '@/components/AppShell';
 import { AuthProvider, useAuth } from '@/hooks/useAuth';
 import { PreferencesProvider } from '@/hooks/usePreferences';
+import { RecipesProvider } from '@/hooks/useRecipes';
 import { GroceryPage } from '@/pages/GroceryPage';
 import { ImportPage } from '@/pages/ImportPage';
 import { LoginPage } from '@/pages/LoginPage';
 import { MorePage } from '@/pages/MorePage';
+import { RecipeDetailPage } from '@/pages/RecipeDetailPage';
+import { RecipeEditPage } from '@/pages/RecipeEditPage';
 import { RecipesPage } from '@/pages/RecipesPage';
 
 function ProtectedApp({ children }: { children: React.ReactNode }) {
@@ -31,44 +34,70 @@ export function App() {
   return (
     <PreferencesProvider>
       <AuthProvider>
-        <BrowserRouter basename={import.meta.env.BASE_URL}>
-          <Routes>
-            <Route path="/logga-in" element={<LoginPage />} />
-            <Route
-              path="/"
-              element={
-                <ProtectedApp>
-                  <RecipesPage />
-                </ProtectedApp>
-              }
-            />
-            <Route
-              path="/importera"
-              element={
-                <ProtectedApp>
-                  <ImportPage />
-                </ProtectedApp>
-              }
-            />
-            <Route
-              path="/inkopslista"
-              element={
-                <ProtectedApp>
-                  <GroceryPage />
-                </ProtectedApp>
-              }
-            />
-            <Route
-              path="/mer"
-              element={
-                <ProtectedApp>
-                  <MorePage />
-                </ProtectedApp>
-              }
-            />
-            <Route path="*" element={<Navigate to="/" replace />} />
-          </Routes>
-        </BrowserRouter>
+        <RecipesProvider>
+          <BrowserRouter basename={import.meta.env.BASE_URL}>
+            <Routes>
+              <Route path="/logga-in" element={<LoginPage />} />
+              <Route
+                path="/"
+                element={
+                  <ProtectedApp>
+                    <RecipesPage />
+                  </ProtectedApp>
+                }
+              />
+              <Route
+                path="/recept/nytt"
+                element={
+                  <ProtectedApp>
+                    <RecipeEditPage />
+                  </ProtectedApp>
+                }
+              />
+              <Route
+                path="/recept/:id/redigera"
+                element={
+                  <ProtectedApp>
+                    <RecipeEditPage />
+                  </ProtectedApp>
+                }
+              />
+              <Route
+                path="/recept/:id"
+                element={
+                  <ProtectedApp>
+                    <RecipeDetailPage />
+                  </ProtectedApp>
+                }
+              />
+              <Route
+                path="/importera"
+                element={
+                  <ProtectedApp>
+                    <ImportPage />
+                  </ProtectedApp>
+                }
+              />
+              <Route
+                path="/inkopslista"
+                element={
+                  <ProtectedApp>
+                    <GroceryPage />
+                  </ProtectedApp>
+                }
+              />
+              <Route
+                path="/mer"
+                element={
+                  <ProtectedApp>
+                    <MorePage />
+                  </ProtectedApp>
+                }
+              />
+              <Route path="*" element={<Navigate to="/" replace />} />
+            </Routes>
+          </BrowserRouter>
+        </RecipesProvider>
       </AuthProvider>
     </PreferencesProvider>
   );

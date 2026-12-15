@@ -1,0 +1,398 @@
+import type { RecipeCategory } from '@/config/family';
+import { SEED_RECIPES } from '@/data/seedRecipes';
+import { isSupabaseConfigured, supabase } from '@/services/supabase';
+import type { Recipe, RecipeDraft, RecipeIngredient, RecipeStep } from '@/types/recipe';
+
+const LOCAL_RECIPES_KEY = 'baards_recipes_v1';
+
+interface SupabaseIngredientRow {
+  id: string;
+  group_name: string | null;
+  quantity: number | null;
+  quantity_max: number | null;
+  unit: string | null;
+  item: string;
+  note: string | null;
+  original_text: string | null;
+  sort_order: number;
+}
+
+interface SupabaseStepRow {
+  id: string;
+  step_number: number;
+  instruction: string;
+  duration_minutes: number | null;
+}
+
+interface SupabaseRecipeRow {
+  id: string;
+  created_by: string | null;
+  title: string;
+  category: string;
+  tags: string[] | null;
+  servings: number;
+  prep_minutes: number | null;
+  cook_minutes: number | null;
+  source_name: string | null;
+  source_url: string | null;
+  image_path: string | null;
+  external_image_url: string | null;
+  notes: string | null;
+  created_at: string;
+  updated_at: string;
+  recipe_ingredients?: SupabaseIngredientRow[];
+  recipe_steps?: SupabaseStepRow[];
+}
+
+function loadLocalRecipes(): Recipe[] {
+  try {
+    const raw = window.localStorage.getItem(LOCAL_RECIPES_KEY);
+    if (!raw) {
+      window.localStorage.setItem(LOCAL_RECIPES_KEY, JSON.stringify(SEED_RECIPES));
+      return [...SEED_RECIPES];
+    }
+    const parsed = JSON.parse(raw) as Recipe[];
+    return Array.isArray(parsed) && parsed.length > 0 ? parsed : [...SEED_RECIPES];
+  } catch {
+    return [...SEED_RECIPES];
+  }
+}
+
+function saveLocalRecipes(recipes: Recipe[]): void {
+  try {
+    window.localStorage.setItem(LOCAL_RECIPES_KEY, JSON.stringify(recipes));
+  } catch {
+    throw new Error('Kunde inte spara receptet lokalt (lagringsutrymmet kan vara fullt).');
+  }
+}
+
+function makeId(): string {
+  if (typeof crypto !== 'undefined' && crypto.randomUUID) {
+    return crypto.randomUUID();
+  }
+  return `id-${Date.now()}-${Math.random().toString(36).slice(2, 9)}`;
+}
+
+async function resolveSignedImageUrl(
+  imagePath: string | null,
+  externalUrl: string | null
+): Promise<string | null> {
+  if (imagePath && supabase) {
+    const { data } = await supabase.storage
+      .from('recipe-images')
+      .createSignedUrl(imagePath, 60 * 60);
+    if (data?.signedUrl) return data.signedUrl;
+  }
+  return externalUrl;
+}
+
+async function mapSupabaseRow(row: SupabaseRecipeRow): Promise<Recipe> {
+  const imageUrl = await resolveSignedImageUrl(
+    row.image_path,
+    row.external_image_url
+  );
+
+  const ingredients: RecipeIngredient[] = [...(row.recipe_ingredients ?? [])]
+    .sort((a, b) => a.sort_order - b.sort_order)
+    .map((ing) => ({
+      id: ing.id,
+      group_name: ing.group_name,
+      quantity: ing.quantity !== null ? Number(ing.quantity) : null,
+      quantity_max: ing.quantity_max !== null ? Number(ing.quantity_max) : null,
+      unit: ing.unit,
+      item: ing.item,
+      note: ing.note,
+      original_text: ing.original_text,
+      sort_order: ing.sort_order,
+    }));
+
+  const steps: RecipeStep[] = [...(row.recipe_steps ?? [])]
+    .sort((a, b) => a.step_number - b.step_number)
+    .map((s) => ({
+      id: s.id,
+      step_number: s.step_number,
+      instruction: s.instruction,
+      duration_minutes: s.duration_minutes,
+    }));
+
+  return {
+    id: row.id,
+    title: row.title,
+    category: row.category as RecipeCategory,
+    tags: row.tags ?? [],
+    servings: row.servings,
+    prep_minutes: row.prep_minutes,
+    cook_minutes: row.cook_minutes,
+    source_name: row.source_name,
+    source_url: row.source_url,
+    image_url: imageUrl,
+    image_path: row.image_path,
+    notes: row.notes,
+    ingredients,
+    steps,
+    created_by: row.created_by,
+    created_at: row.created_at,
+    updated_at: row.updated_at,
+  };
+}
+
+function draftToLocalRecipe(
+  id: string,
+  draft: RecipeDraft,
+  authorEmail: string | null,
+  createdAt: string
+): Recipe {
+  const now = new Date().toISOString();
+  return {
+    id,
+    title: draft.title.trim(),
+    category: draft.category,
+    tags: draft.tags,
+    servings: draft.servings,
+    prep_minutes: draft.prep_minutes,
+    cook_minutes: draft.cook_minutes,
+    source_name: draft.source_name,
+    source_url: draft.source_url,
+    image_url: draft.image_url,
+    image_path: draft.image_path ?? null,
+    notes: draft.notes,
+    ingredients: draft.ingredients.map((ing, idx) => ({
+      ...ing,
+      id: makeId(),
+      sort_order: idx,
+    })),
+    steps: draft.steps.map((step, idx) => ({
+      ...step,
+      id: makeId(),
+      step_number: idx + 1,
+    })),
+    created_by: authorEmail,
+    created_at: createdAt,
+    updated_at: now,
+  };
+}
+
+async function uploadImageToSupabase(blob: Blob, recipeId: string): Promise<string> {
+  if (!supabase) throw new Error('Supabase är inte konfigurerad.');
+  const path = `${recipeId}/${Date.now()}.jpg`;
+  const { error } = await supabase.storage
+    .from('recipe-images')
+    .upload(path, blob, { contentType: 'image/jpeg', upsert: true });
+
+  if (error) {
+    throw new Error(`Kunde inte ladda upp bilden: ${error.message}`);
+  }
+  return path;
+}
+
+export async function fetchRecipes(): Promise<Recipe[]> {
+  if (!isSupabaseConfigured || !supabase) {
+    return loadLocalRecipes();
+  }
+
+  const { data, error } = await supabase
+    .from('recipes')
+    .select('*, recipe_ingredients(*), recipe_steps(*)')
+    .order('created_at', { ascending: false });
+
+  if (error) {
+    throw new Error(`Kunde inte hämta recept: ${error.message}`);
+  }
+
+  const rows = (data ?? []) as SupabaseRecipeRow[];
+  return Promise.all(rows.map(mapSupabaseRow));
+}
+
+export async function createRecipe(
+  draft: RecipeDraft,
+  authorEmail: string | null
+): Promise<Recipe> {
+  if (!isSupabaseConfigured || !supabase) {
+    const existing = loadLocalRecipes();
+    const created = draftToLocalRecipe(
+      makeId(),
+      draft,
+      authorEmail,
+      new Date().toISOString()
+    );
+    saveLocalRecipes([created, ...existing]);
+    return created;
+  }
+
+  const {
+    data: { session },
+  } = await supabase.auth.getSession();
+
+  const recipeId = makeId();
+  let imagePath = draft.image_path ?? null;
+  let externalUrl = draft.image_url;
+
+  if (draft.imageFile) {
+    imagePath = await uploadImageToSupabase(draft.imageFile, recipeId);
+    externalUrl = null;
+  }
+
+  const { data: inserted, error: insertError } = await supabase
+    .from('recipes')
+    .insert({
+      id: recipeId,
+      created_by: session?.user?.id ?? null,
+      title: draft.title.trim(),
+      category: draft.category,
+      tags: draft.tags,
+      servings: draft.servings,
+      prep_minutes: draft.prep_minutes,
+      cook_minutes: draft.cook_minutes,
+      source_name: draft.source_name,
+      source_url: draft.source_url,
+      image_path: imagePath,
+      external_image_url: externalUrl,
+      notes: draft.notes,
+    })
+    .select('*')
+    .single();
+
+  if (insertError || !inserted) {
+    throw new Error(`Kunde inte spara receptet: ${insertError?.message ?? 'Okänt fel'}`);
+  }
+
+  if (draft.ingredients.length > 0) {
+    const { error: ingError } = await supabase.from('recipe_ingredients').insert(
+      draft.ingredients.map((ing, idx) => ({
+        recipe_id: recipeId,
+        group_name: ing.group_name,
+        quantity: ing.quantity,
+        quantity_max: ing.quantity_max,
+        unit: ing.unit,
+        item: ing.item,
+        note: ing.note,
+        original_text: ing.original_text ?? null,
+        sort_order: idx,
+      }))
+    );
+    if (ingError) throw new Error(`Kunde inte spara ingredienser: ${ingError.message}`);
+  }
+
+  if (draft.steps.length > 0) {
+    const { error: stepError } = await supabase.from('recipe_steps').insert(
+      draft.steps.map((step, idx) => ({
+        recipe_id: recipeId,
+        step_number: idx + 1,
+        instruction: step.instruction,
+        duration_minutes: step.duration_minutes,
+      }))
+    );
+    if (stepError) throw new Error(`Kunde inte spara steg: ${stepError.message}`);
+  }
+
+  const { data: fullRow } = await supabase
+    .from('recipes')
+    .select('*, recipe_ingredients(*), recipe_steps(*)')
+    .eq('id', recipeId)
+    .single();
+
+  return mapSupabaseRow(fullRow as SupabaseRecipeRow);
+}
+
+export async function updateRecipe(id: string, draft: RecipeDraft): Promise<Recipe> {
+  if (!isSupabaseConfigured || !supabase) {
+    const existing = loadLocalRecipes();
+    const current = existing.find((r) => r.id === id);
+    const updated = draftToLocalRecipe(
+      id,
+      draft,
+      current?.created_by ?? null,
+      current?.created_at ?? new Date().toISOString()
+    );
+    const nextList = existing.some((r) => r.id === id)
+      ? existing.map((r) => (r.id === id ? updated : r))
+      : [updated, ...existing];
+    saveLocalRecipes(nextList);
+    return updated;
+  }
+
+  let imagePath = draft.image_path ?? null;
+  let externalUrl = draft.image_url;
+
+  if (draft.imageFile) {
+    imagePath = await uploadImageToSupabase(draft.imageFile, id);
+    externalUrl = null;
+  } else if (!draft.image_url && !draft.image_path) {
+    imagePath = null;
+    externalUrl = null;
+  }
+
+  const { error: updateError } = await supabase
+    .from('recipes')
+    .update({
+      title: draft.title.trim(),
+      category: draft.category,
+      tags: draft.tags,
+      servings: draft.servings,
+      prep_minutes: draft.prep_minutes,
+      cook_minutes: draft.cook_minutes,
+      source_name: draft.source_name,
+      source_url: draft.source_url,
+      image_path: imagePath,
+      external_image_url: externalUrl,
+      notes: draft.notes,
+      updated_at: new Date().toISOString(),
+    })
+    .eq('id', id);
+
+  if (updateError) {
+    throw new Error(`Kunde inte uppdatera receptet: ${updateError.message}`);
+  }
+
+  await supabase.from('recipe_ingredients').delete().eq('recipe_id', id);
+  if (draft.ingredients.length > 0) {
+    const { error: ingError } = await supabase.from('recipe_ingredients').insert(
+      draft.ingredients.map((ing, idx) => ({
+        recipe_id: id,
+        group_name: ing.group_name,
+        quantity: ing.quantity,
+        quantity_max: ing.quantity_max,
+        unit: ing.unit,
+        item: ing.item,
+        note: ing.note,
+        original_text: ing.original_text ?? null,
+        sort_order: idx,
+      }))
+    );
+    if (ingError) throw new Error(`Kunde inte spara ingredienser: ${ingError.message}`);
+  }
+
+  await supabase.from('recipe_steps').delete().eq('recipe_id', id);
+  if (draft.steps.length > 0) {
+    const { error: stepError } = await supabase.from('recipe_steps').insert(
+      draft.steps.map((step, idx) => ({
+        recipe_id: id,
+        step_number: idx + 1,
+        instruction: step.instruction,
+        duration_minutes: step.duration_minutes,
+      }))
+    );
+    if (stepError) throw new Error(`Kunde inte spara steg: ${stepError.message}`);
+  }
+
+  const { data: fullRow } = await supabase
+    .from('recipes')
+    .select('*, recipe_ingredients(*), recipe_steps(*)')
+    .eq('id', id)
+    .single();
+
+  return mapSupabaseRow(fullRow as SupabaseRecipeRow);
+}
+
+export async function deleteRecipe(id: string): Promise<void> {
+  if (!isSupabaseConfigured || !supabase) {
+    const existing = loadLocalRecipes();
+    saveLocalRecipes(existing.filter((r) => r.id !== id));
+    return;
+  }
+
+  const { error } = await supabase.from('recipes').delete().eq('id', id);
+  if (error) {
+    throw new Error(`Kunde inte ta bort receptet: ${error.message}`);
+  }
+}

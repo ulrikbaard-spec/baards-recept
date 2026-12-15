@@ -1,0 +1,444 @@
+import { useMemo, useState } from 'react';
+import { Link, useNavigate, useParams } from 'react-router-dom';
+import {
+  ArrowLeft,
+  Check,
+  ChevronDown,
+  Clock,
+  Info,
+  Link2,
+  Pencil,
+  Trash2,
+} from 'lucide-react';
+import { usePreferences } from '@/hooks/usePreferences';
+import { useRecipes } from '@/hooks/useRecipes';
+import {
+  convertTemperatureInText,
+  formatScaledIngredient,
+  type UnitSystem,
+} from '@/lib/units';
+import type { RecipeIngredient } from '@/types/recipe';
+
+const SERVING_OPTIONS = [1, 2, 3, 4, 5, 6, 7, 8] as const;
+
+function getRecipeInitials(title: string): string {
+  const words = title.trim().split(/\s+/).filter(Boolean);
+  if (words.length === 0) return 'BR';
+  if (words.length === 1) return words[0].slice(0, 2).toUpperCase();
+  return `${words[0][0]}${words[1][0]}`.toUpperCase();
+}
+
+export function RecipeDetailPage() {
+  const { id } = useParams<{ id: string }>();
+  const navigate = useNavigate();
+  const { getRecipeById, loading, removeRecipe } = useRecipes();
+  const { units: defaultUnits } = usePreferences();
+
+  const recipe = getRecipeById(id);
+
+  const [targetServings, setTargetServings] = useState<number>(4);
+  const [unitSystem, setUnitSystem] = useState<UnitSystem>(defaultUnits);
+  const [checkedIds, setCheckedIds] = useState<Set<string>>(() => new Set());
+  const [confirmDelete, setConfirmDelete] = useState(false);
+  const [deleting, setDeleting] = useState(false);
+
+  const groupedIngredients = useMemo(() => {
+    if (!recipe) return [];
+    const groups: Array<{ title: string | null; items: RecipeIngredient[] }> = [];
+    for (const ing of recipe.ingredients) {
+      const groupTitle = ing.group_name?.trim() || null;
+      const last = groups[groups.length - 1];
+      if (!last || last.title !== groupTitle) {
+        groups.push({ title: groupTitle, items: [ing] });
+      } else {
+        last.items.push(ing);
+      }
+    }
+    return groups;
+  }, [recipe]);
+
+  if (loading) {
+    return (
+      <div className="px-5 py-16 text-center text-[var(--muted)]">
+        Hämtar recept...
+      </div>
+    );
+  }
+
+  if (!recipe) {
+    return (
+      <div className="px-5 py-16 text-center">
+        <h1 className="font-serif-editorial text-[28px] font-medium text-[var(--ink)]">
+          Receptet hittades inte
+        </h1>
+        <p className="mt-2 text-[15px] text-[var(--muted)]">
+          Det kan ha tagits bort eller flyttats.
+        </p>
+        <Link
+          to="/"
+          className="mt-6 inline-flex h-11 items-center gap-2 rounded-full bg-[var(--acc)] px-5 text-[15px] font-semibold text-[var(--acc-ink)]"
+        >
+          <ArrowLeft size={16} />
+          Tillbaka till recepten
+        </Link>
+      </div>
+    );
+  }
+
+  const totalMinutes =
+    (recipe.prep_minutes ?? 0) + (recipe.cook_minutes ?? 0) || null;
+  const initials = getRecipeInitials(recipe.title);
+
+  let hasApproxValue = false;
+  const renderedGroups = groupedIngredients.map((group) => ({
+    title: group.title,
+    items: group.items.map((ing) => {
+      const formatted = formatScaledIngredient(
+        ing,
+        recipe.servings,
+        targetServings,
+        unitSystem
+      );
+      if (formatted.approx) hasApproxValue = true;
+      return { ing, formatted };
+    }),
+  }));
+
+  const toggleIngredient = (ingId: string) => {
+    setCheckedIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(ingId)) next.delete(ingId);
+      else next.add(ingId);
+      return next;
+    });
+  };
+
+  const handleDelete = async () => {
+    setDeleting(true);
+    try {
+      await removeRecipe(recipe.id);
+      navigate('/', { replace: true });
+    } finally {
+      setDeleting(false);
+    }
+  };
+
+  return (
+    <article className="pb-6">
+      <div className="relative h-[260px] w-full overflow-hidden bg-[var(--surface2)] sm:h-[320px]">
+        {recipe.image_url ? (
+          <img
+            src={recipe.image_url}
+            alt={recipe.title}
+            className="h-full w-full object-cover"
+          />
+        ) : (
+          <div
+            className="flex h-full w-full items-center justify-center"
+            style={{
+              backgroundImage:
+                'radial-gradient(circle at 50% 45%, var(--surface) 0, var(--surface2) 72%)',
+            }}
+          >
+            <span className="font-serif-editorial flex h-28 w-28 items-center justify-center rounded-full border-[1.5px] border-[var(--line2)] text-[42px] italic text-[var(--muted)]">
+              {initials}
+            </span>
+          </div>
+        )}
+
+        <div className="absolute top-4 right-4 left-4 flex items-center justify-between">
+          <Link
+            to="/"
+            aria-label="Tillbaka"
+            className="flex h-11 w-11 items-center justify-center rounded-full bg-[rgba(255,253,249,0.92)] text-[#2A211B] shadow-sm transition-transform active:scale-95"
+          >
+            <ArrowLeft size={21} />
+          </Link>
+
+          <Link
+            to={`/recept/${recipe.id}/redigera`}
+            aria-label="Redigera recept"
+            className="flex h-11 items-center gap-1.5 rounded-full bg-[rgba(255,253,249,0.92)] px-4 text-[14px] font-semibold text-[#2A211B] shadow-sm transition-transform active:scale-95"
+          >
+            <Pencil size={15} />
+            <span>Redigera</span>
+          </Link>
+        </div>
+      </div>
+
+      <div className="relative -mt-7 rounded-t-[28px] bg-[var(--bg)] px-5 pt-6">
+        <div className="flex flex-wrap gap-1.5">
+          <span className="inline-flex h-[30px] items-center rounded-full bg-[var(--acc-soft)] px-3 text-[13px] font-bold text-[var(--acc-text)]">
+            {recipe.category}
+          </span>
+          {recipe.tags.map((tag) => (
+            <span
+              key={tag}
+              className="inline-flex h-[30px] items-center rounded-full border border-[var(--line2)] px-3 text-[13px] font-medium text-[var(--ink)]"
+            >
+              {tag}
+            </span>
+          ))}
+        </div>
+
+        <h1 className="font-serif-editorial mt-3.5 text-[32px] leading-[1.1] font-medium tracking-[-0.015em] text-[var(--ink)]">
+          {recipe.title}
+        </h1>
+
+        {(recipe.source_name || recipe.source_url) && (
+          <div className="mt-2.5 flex items-center gap-2 text-[14px] text-[var(--muted)]">
+            <Link2 size={15} className="shrink-0" />
+            <span>
+              Från:{' '}
+              {recipe.source_url ? (
+                <a
+                  href={recipe.source_url}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="text-[var(--ink)] underline underline-offset-4"
+                >
+                  {recipe.source_name || recipe.source_url}
+                </a>
+              ) : (
+                <span className="text-[var(--ink)]">{recipe.source_name}</span>
+              )}
+            </span>
+          </div>
+        )}
+
+        {(recipe.prep_minutes !== null ||
+          recipe.cook_minutes !== null ||
+          totalMinutes !== null) && (
+          <div className="mt-4 grid grid-cols-3 gap-2">
+            <div className="linne-shadow rounded-2xl bg-[var(--surface)] p-3">
+              <div className="text-[12px] text-[var(--muted)]">Förberedelse</div>
+              <div className="mt-0.5 text-[18px] font-bold text-[var(--ink)]">
+                {recipe.prep_minutes !== null ? `${recipe.prep_minutes} min` : '–'}
+              </div>
+            </div>
+            <div className="linne-shadow rounded-2xl bg-[var(--surface)] p-3">
+              <div className="text-[12px] text-[var(--muted)]">Tillagning</div>
+              <div className="mt-0.5 text-[18px] font-bold text-[var(--ink)]">
+                {recipe.cook_minutes !== null ? `${recipe.cook_minutes} min` : '–'}
+              </div>
+            </div>
+            <div className="rounded-2xl bg-[var(--ink)] p-3 text-[var(--bg)]">
+              <div className="text-[12px] opacity-80">Totalt</div>
+              <div className="mt-0.5 text-[18px] font-bold">
+                {totalMinutes !== null ? `${totalMinutes} min` : '–'}
+              </div>
+            </div>
+          </div>
+        )}
+
+        <section className="linne-shadow mt-5 rounded-[22px] bg-[var(--surface)] p-4.5">
+          <div className="flex items-center justify-between gap-3">
+            <div>
+              <h2 className="font-serif-editorial text-[25px] leading-tight font-medium text-[var(--ink)]">
+                Ingredienser
+              </h2>
+              {targetServings !== recipe.servings && (
+                <p className="text-[12px] text-[var(--muted)]">
+                  Skalat från {recipe.servings} portioner
+                </p>
+              )}
+            </div>
+
+            <div className="relative flex h-11 items-center gap-1.5 rounded-full bg-[var(--surface2)] px-3.5 text-[15px] font-bold text-[var(--ink)]">
+              <span>{targetServings} port</span>
+              <ChevronDown size={16} />
+              <select
+                aria-label="Välj antal portioner"
+                value={targetServings}
+                onChange={(e) => setTargetServings(Number(e.target.value))}
+                className="absolute inset-0 h-full w-full cursor-pointer opacity-0"
+              >
+                {SERVING_OPTIONS.map((num) => (
+                  <option key={num} value={num}>
+                    {num} {num === 1 ? 'portion' : 'portioner'}
+                  </option>
+                ))}
+              </select>
+            </div>
+          </div>
+
+          <div className="mt-3.5 grid grid-cols-2 gap-1 rounded-[20px] bg-[var(--surface2)] p-1">
+            {(['metric', 'us'] as const).map((sys) => {
+              const active = unitSystem === sys;
+              return (
+                <button
+                  key={sys}
+                  type="button"
+                  onClick={() => setUnitSystem(sys)}
+                  className={`h-9 rounded-[16px] text-[14px] font-semibold transition-colors ${
+                    active
+                      ? 'bg-[var(--surface)] text-[var(--ink)] linne-shadow'
+                      : 'text-[var(--muted)] hover:text-[var(--ink)]'
+                  }`}
+                >
+                  {sys === 'metric' ? 'Metriskt' : 'US'}
+                </button>
+              );
+            })}
+          </div>
+
+          <div className="mt-2">
+            {renderedGroups.map((group, groupIndex) => (
+              <div key={`${group.title ?? 'main'}-${groupIndex}`} className="mt-2">
+                {group.title && (
+                  <div className="pt-3 pb-1 text-[12px] font-bold tracking-[0.08em] text-[var(--acc-text)] uppercase">
+                    {group.title}
+                  </div>
+                )}
+
+                {group.items.map(({ ing, formatted }) => {
+                  const checked = checkedIds.has(ing.id);
+                  const hasQty = Boolean(formatted.amountText);
+                  return (
+                    <button
+                      key={ing.id}
+                      type="button"
+                      onClick={() => toggleIngredient(ing.id)}
+                      className={`grid w-full grid-cols-[26px_92px_1fr] items-baseline gap-2.5 border-b border-dashed border-[var(--line2)] py-3 text-left text-[16px] leading-snug last:border-b-0 ${
+                        checked ? 'opacity-50' : ''
+                      }`}
+                    >
+                      <span
+                        className={`flex h-5 w-5 translate-y-0.5 items-center justify-center rounded-md border-[1.5px] ${
+                          checked
+                            ? 'border-[var(--herb)] bg-[var(--herb)] text-white'
+                            : 'border-[var(--line2)]'
+                        }`}
+                      >
+                        {checked && <Check size={12} strokeWidth={3} />}
+                      </span>
+
+                      <span className="font-bold text-[var(--ink)]">
+                        {hasQty ? (
+                          <>
+                            {formatted.approx && (
+                              <span
+                                className="mr-0.5 text-[var(--acc-text)]"
+                                title="Ungefärligt mått efter omvandling eller avrundning"
+                              >
+                                ≈
+                              </span>
+                            )}
+                            {formatted.amountText}
+                            {formatted.unitText ? ` ${formatted.unitText}` : ''}
+                          </>
+                        ) : (
+                          <span className="text-[var(--muted)]">–</span>
+                        )}
+                      </span>
+
+                      <span className={checked ? 'line-through' : ''}>
+                        <span className="text-[var(--ink)]">{ing.item}</span>
+                        {ing.note && (
+                          <span className="text-[var(--muted)]">, {ing.note}</span>
+                        )}
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+            ))}
+          </div>
+
+          {hasApproxValue && (
+            <div className="mt-3 flex items-start gap-2 rounded-xl bg-[var(--bg)] px-3 py-2 text-[12px] leading-relaxed text-[var(--muted)]">
+              <Info size={14} className="mt-0.5 shrink-0 text-[var(--acc-text)]" />
+              <span>
+                Värden med <strong>≈</strong> är avrundade eller omräknade mellan
+                metriskt och amerikanskt måttsystem.
+              </span>
+            </div>
+          )}
+        </section>
+
+        <section className="mt-7">
+          <h2 className="font-serif-editorial text-[25px] font-medium text-[var(--ink)]">
+            Gör så här
+          </h2>
+
+          <div className="mt-2">
+            {recipe.steps.map((step) => (
+              <div
+                key={step.id}
+                className="grid grid-cols-[38px_1fr] gap-3.5 border-b border-[var(--line)] py-4 last:border-b-0"
+              >
+                <div className="font-serif-editorial flex h-[38px] w-[38px] items-center justify-center rounded-full border-[1.5px] border-[var(--acc)] text-[20px] font-medium text-[var(--acc)]">
+                  {step.step_number}
+                </div>
+                <div>
+                  <p className="text-[17px] leading-[1.5] text-[var(--ink)]">
+                    {convertTemperatureInText(step.instruction, unitSystem)}
+                  </p>
+                  {step.duration_minutes !== null && (
+                    <span className="mt-2 inline-flex items-center gap-1 rounded-full bg-[var(--surface2)] px-2.5 py-0.5 text-[12px] font-semibold text-[var(--muted)]">
+                      <Clock size={12} />
+                      ca {step.duration_minutes} min
+                    </span>
+                  )}
+                </div>
+              </div>
+            ))}
+          </div>
+        </section>
+
+        {recipe.notes && (
+          <section className="linne-shadow mt-6 rounded-[20px] bg-[var(--surface)] p-4.5">
+            <h2 className="text-[14px] font-bold text-[var(--ink)]">Anteckningar</h2>
+            <p className="mt-1.5 text-[15px] leading-relaxed text-[var(--muted)]">
+              {recipe.notes}
+            </p>
+          </section>
+        )}
+
+        <div className="mt-7 flex flex-col gap-2.5">
+          <Link
+            to={`/recept/${recipe.id}/redigera`}
+            className="flex h-12 w-full items-center justify-center gap-2 rounded-full border border-[var(--line2)] bg-[var(--surface)] text-[15px] font-semibold text-[var(--ink)] transition-colors hover:bg-[var(--surface2)]"
+          >
+            <Pencil size={16} />
+            Redigera recept
+          </Link>
+
+          {!confirmDelete ? (
+            <button
+              type="button"
+              onClick={() => setConfirmDelete(true)}
+              className="flex h-12 w-full items-center justify-center gap-2 rounded-full border border-[var(--line)] text-[15px] font-semibold text-[var(--danger)] transition-colors hover:bg-[var(--surface)]"
+            >
+              <Trash2 size={16} />
+              Ta bort recept
+            </button>
+          ) : (
+            <div className="linne-shadow rounded-[20px] border border-[var(--line2)] bg-[var(--surface)] p-4">
+              <p className="text-[15px] font-semibold text-[var(--ink)]">
+                Vill du verkligen ta bort ”{recipe.title}”?
+              </p>
+              <div className="mt-3 grid grid-cols-2 gap-2">
+                <button
+                  type="button"
+                  onClick={() => setConfirmDelete(false)}
+                  className="h-11 rounded-full border border-[var(--line2)] text-[14px] font-semibold text-[var(--ink)]"
+                >
+                  Avbryt
+                </button>
+                <button
+                  type="button"
+                  disabled={deleting}
+                  onClick={() => void handleDelete()}
+                  className="h-11 rounded-full bg-[var(--danger)] text-[14px] font-semibold text-white disabled:opacity-60"
+                >
+                  {deleting ? 'Tar bort...' : 'Ja, ta bort'}
+                </button>
+              </div>
+            </div>
+          )}
+        </div>
+      </div>
+    </article>
+  );
+}
