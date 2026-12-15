@@ -122,7 +122,7 @@ function findRecipeNode(node: unknown): Record<string, unknown> | null {
     return null;
   }
   const obj = node as Record<string, unknown>;
-  const rawType = obj['@type'];
+  const rawType = obj['@type'] ?? obj.type;
   const types = Array.isArray(rawType) ? rawType : [rawType];
   if (types.some((t) => typeof t === 'string' && /(^|:)Recipe$/i.test(t.trim()))) {
     return obj;
@@ -184,8 +184,17 @@ function extractSteps(instructions: unknown): Array<{ step_number: number; instr
   }));
 }
 
+function formatSourceHost(url: string): string {
+  const host = new URL(url).hostname.replace(/^www\./, '');
+  if (host === 'ica.se') return 'ICA';
+  if (host === 'arla.se') return 'Arla';
+  if (host === 'koket.se') return 'Köket.se';
+  if (host === 'coop.se') return 'Coop';
+  return host;
+}
+
 function tryExtractJsonLd(html: string, url: string) {
-  const scriptRegex = /<script[^>]+type=["']application\/ld\+json["'][^>]*>([\s\S]*?)<\/script>/gi;
+  const scriptRegex = /<script[^>]+type=["']application\/(?:ld(?:\+|&#x2b;|&#43;))?json["'][^>]*>([\s\S]*?)<\/script>/gi;
   let match: RegExpExecArray | null;
   while ((match = scriptRegex.exec(html)) !== null) {
     try {
@@ -213,7 +222,6 @@ function tryExtractJsonLd(html: string, url: string) {
         continue;
       }
 
-      const hostname = new URL(url).hostname.replace(/^www\./, '');
       return {
         title: stripHtmlTags(String(recipe.name)),
         category: mapCategory(recipe.recipeCategory),
@@ -221,7 +229,7 @@ function tryExtractJsonLd(html: string, url: string) {
         servings,
         prep_minutes: prep,
         cook_minutes: cook,
-        source_name: hostname,
+        source_name: formatSourceHost(url),
         source_url: url,
         image_url: extractImageUrl(recipe.image),
         notes: null,
@@ -244,6 +252,11 @@ async function callGemini(params: {
 }) {
   const apiKey = Deno.env.get('GEMINI_API_KEY');
   if (!apiKey) {
+    if (params.sourceType === 'url') {
+      throw new Error(
+        'Sidan saknade strukturerad receptdata (JSON-LD). Kopiera texten och använd "Klistra in text", eller lägg till GEMINI_API_KEY i Supabase Edge Secrets.'
+      );
+    }
     throw new Error('GEMINI_API_KEY saknas i Supabase Edge Secrets.');
   }
   const model = Deno.env.get('GEMINI_MODEL') || 'gemini-2.5-flash';
@@ -387,8 +400,10 @@ Deno.serve(async (req) => {
 
       const pageRes = await fetch(parsedUrl.toString(), {
         headers: {
-          'User-Agent': 'Mozilla/5.0 (compatible; BaardsRecept/1.0)',
-          Accept: 'text/html,application/xhtml+xml',
+          'User-Agent':
+            'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0.0.0 Safari/537.36',
+          Accept: 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
+          'Accept-Language': 'sv-SE,sv;q=0.9,en;q=0.8',
         },
         signal: AbortSignal.timeout(10000),
       });

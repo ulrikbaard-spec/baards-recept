@@ -129,7 +129,19 @@ async function invokeEdgeImport(body: Record<string, unknown>): Promise<EdgeImpo
     { body }
   );
   if (error) {
-    throw new Error(error.message || 'Servern kunde inte läsa in receptet.');
+    let detailedMessage: string | undefined;
+    const ctx = (error as { context?: unknown }).context;
+    if (ctx instanceof Response) {
+      try {
+        const parsed = (await ctx.clone().json()) as { error?: string };
+        if (parsed?.error) detailedMessage = parsed.error;
+      } catch {
+        // Ignorera om svaret inte är JSON
+      }
+    }
+    throw new Error(
+      detailedMessage || error.message || 'Servern kunde inte läsa in receptet.'
+    );
   }
   if (!data || data.error || !data.recipe) {
     throw new Error(data?.error || 'Kunde inte tolka något recept.');

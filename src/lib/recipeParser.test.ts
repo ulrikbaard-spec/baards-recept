@@ -109,6 +109,49 @@ describe('recipeParser', () => {
     expect(draft!.steps[0].instruction).toBe('Koka pastan enligt förpackningen.');
   });
 
+  it('hanterar HTML-kodad application/ld&#x2B;json som på Arla.se', () => {
+    const arlaHtml = `
+      <script type="application/ld&#x2B;json">
+      {
+        "@type": "Recipe",
+        "name": "Italiensk kycklingpasta",
+        "prepTime": "PT00M",
+        "cookTime": "PT00M",
+        "totalTime": "PT30M",
+        "recipeYield": "4 port",
+        "recipeCategory": "Huvudrätt, Lunch, Middag",
+        "recipeIngredient": [
+          "400 g kycklingbröstfilé",
+          "2½ dl Kelda® Mellangrädde"
+        ],
+        "recipeInstructions": [
+          {
+            "type": "HowToSection",
+            "itemListElement": [
+              { "@type": "HowToStep", "text": "Koka pastan enligt anvisning." }
+            ]
+          }
+        ]
+      }
+      </script>
+    `;
+
+    const draft = parseJsonLdRecipe(
+      arlaHtml,
+      'https://www.arla.se/recept/italiensk-kycklingpasta/'
+    );
+    expect(draft).not.toBeNull();
+    expect(draft!.title).toBe('Italiensk kycklingpasta');
+    expect(draft!.source_name).toBe('Arla');
+    expect(draft!.cook_minutes).toBe(30);
+    expect(draft!.ingredients[1]).toMatchObject({
+      quantity: 2.5,
+      unit: 'dl',
+      item: 'Kelda® Mellangrädde',
+    });
+    expect(draft!.steps).toHaveLength(1);
+  });
+
   it('tolkar inklistrad svensk recepttext med grupp och numrerade steg', () => {
     const rawText = `
       Lax i ugn med citronsås

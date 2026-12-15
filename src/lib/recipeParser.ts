@@ -238,7 +238,7 @@ function findRecipeNode(node: unknown): Record<string, unknown> | null {
   }
 
   const obj = node as Record<string, unknown>;
-  const rawType = obj['@type'];
+  const rawType = obj['@type'] ?? obj.type;
   const types = Array.isArray(rawType) ? rawType : [rawType];
   if (types.some((t) => typeof t === 'string' && /(^|:)Recipe$/i.test(t.trim()))) {
     return obj;
@@ -332,7 +332,7 @@ export function parseJsonLdRecipe(
 ): RecipeDraft | null {
   const candidates: string[] = [];
   const scriptRegex =
-    /<script[^>]+type=["']application\/ld\+json["'][^>]*>([\s\S]*?)<\/script>/gi;
+    /<script[^>]+type=["']application\/(?:ld(?:\+|&#x2b;|&#43;))?json["'][^>]*>([\s\S]*?)<\/script>/gi;
   let match: RegExpExecArray | null;
   while ((match = scriptRegex.exec(htmlOrJson)) !== null) {
     candidates.push(match[1].trim());
