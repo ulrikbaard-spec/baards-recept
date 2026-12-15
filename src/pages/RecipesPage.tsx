@@ -120,7 +120,7 @@ export function RecipesPage() {
         </div>
       </div>
 
-      <div className="no-scrollbar mt-3.5 flex gap-2 overflow-x-auto px-5 pb-1">
+      <div className="mt-3.5 flex flex-wrap gap-2 px-5">
         {(['Alla', ...RECIPE_CATEGORIES] as const).map((cat) => {
           const active = selectedCategory === cat;
           return (
@@ -128,7 +128,7 @@ export function RecipesPage() {
               key={cat}
               type="button"
               onClick={() => setSelectedCategory(cat)}
-              className={`h-10 shrink-0 rounded-full border px-4 text-[15px] font-semibold whitespace-nowrap transition-colors ${
+              className={`h-9 rounded-full border px-3.5 text-[14px] font-semibold whitespace-nowrap transition-colors ${
                 active
                   ? 'border-[var(--ink)] bg-[var(--ink)] text-[var(--bg)]'
                   : 'border-[var(--line2)] bg-[var(--surface)] text-[var(--ink)] hover:bg-[var(--surface2)]'

@@ -2,7 +2,7 @@ import React, { createContext, useCallback, useContext, useEffect, useState } fr
 import {
   getFamilyMemberByEmail,
   isAllowedEmail,
-  normalizeEmail,
+  verifyFamilyCredentials,
   type FamilyMember,
 } from '@/config/family';
 import { isSupabaseConfigured, supabase } from '@/services/supabase';
@@ -10,9 +10,8 @@ import { isSupabaseConfigured, supabase } from '@/services/supabase';
 const LOCAL_USER_STORAGE_KEY = 'baards_local_user_v1';
 const UNAUTHORIZED_MSG = 'Den här e-postadressen har inte tillgång till Baards recept.';
 
-export interface EmailSignInResult {
+export interface SignInResult {
   ok: boolean;
-  magicLinkSent?: boolean;
   error?: string;
 }
 
@@ -22,9 +21,7 @@ interface AuthContextValue {
   isLiveSupabase: boolean;
   authError: string | null;
   clearError: () => void;
-  signInWithEmail: (email: string) => Promise<EmailSignInResult>;
-  signInWithGoogle: () => Promise<void>;
-  signInLocalDemo: (email: string) => void;
+  signInWithEmail: (email: string, password: string) => Promise<SignInResult>;
   signOut: () => Promise<void>;
 }
 
@@ -93,83 +90,45 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   const clearError = useCallback(() => setAuthError(null), []);
 
-  const signInWithEmail = useCallback(async (rawEmail: string): Promise<EmailSignInResult> => {
-    setAuthError(null);
-    const email = normalizeEmail(rawEmail);
+  const signInWithEmail = useCallback(
+    async (rawEmail: string, password: string): Promise<SignInResult> => {
+      setAuthError(null);
+      const check = verifyFamilyCredentials(rawEmail, password);
 
-    if (!email || !email.includes('@')) {
-      const msg = 'Fyll i en giltig e-postadress.';
-      setAuthError(msg);
-      return { ok: false, error: msg };
-    }
-
-    if (!isAllowedEmail(email)) {
-      setAuthError(UNAUTHORIZED_MSG);
-      return { ok: false, error: UNAUTHORIZED_MSG };
-    }
-
-    if (!isSupabaseConfigured || !supabase) {
-      const matched = getFamilyMemberByEmail(email);
-      if (matched) {
-        window.localStorage.setItem(LOCAL_USER_STORAGE_KEY, matched.email);
-        setMember(matched);
-        return { ok: true, magicLinkSent: false };
+      if (!check.ok) {
+        setAuthError(check.error);
+        return { ok: false, error: check.error };
       }
-      setAuthError(UNAUTHORIZED_MSG);
-      return { ok: false, error: UNAUTHORIZED_MSG };
-    }
 
-    const redirectUrl = `${window.location.origin}${import.meta.env.BASE_URL}`;
-    const { error } = await supabase.auth.signInWithOtp({
-      email,
-      options: {
-        emailRedirectTo: redirectUrl,
-      },
-    });
+      if (!isSupabaseConfigured || !supabase) {
+        try {
+          window.localStorage.setItem(LOCAL_USER_STORAGE_KEY, check.member.email);
+        } catch {
+          // Ignorera lagringsfel
+        }
+        setMember(check.member);
+        return { ok: true };
+      }
 
-    if (error) {
-      const msg = error.message || 'Kunde inte skicka inloggningslänk just nu.';
-      setAuthError(msg);
-      return { ok: false, error: msg };
-    }
+      const { error } = await supabase.auth.signInWithPassword({
+        email: check.member.email,
+        password,
+      });
 
-    return { ok: true, magicLinkSent: true };
-  }, []);
+      if (error) {
+        const msg =
+          error.message === 'Invalid login credentials'
+            ? 'Fel e-postadress eller lösenord i databasen.'
+            : error.message || 'Kunde inte logga in just nu.';
+        setAuthError(msg);
+        return { ok: false, error: msg };
+      }
 
-  const signInWithGoogle = useCallback(async () => {
-    setAuthError(null);
-    if (!isSupabaseConfigured || !supabase) {
-      setAuthError('Koppla in Supabase i .env för att använda riktig Google-inloggning.');
-      return;
-    }
-
-    const redirectUrl = `${window.location.origin}${import.meta.env.BASE_URL}`;
-    const { error } = await supabase.auth.signInWithOAuth({
-      provider: 'google',
-      options: {
-        redirectTo: redirectUrl,
-      },
-    });
-
-    if (error) {
-      setAuthError(error.message || 'Kunde inte starta Google-inloggning.');
-    }
-  }, []);
-
-  const signInLocalDemo = useCallback((email: string) => {
-    setAuthError(null);
-    const matched = getFamilyMemberByEmail(email);
-    if (!matched) {
-      setAuthError(UNAUTHORIZED_MSG);
-      return;
-    }
-    try {
-      window.localStorage.setItem(LOCAL_USER_STORAGE_KEY, matched.email);
-    } catch {
-      // Ignorera lagringsfel
-    }
-    setMember(matched);
-  }, []);
+      setMember(check.member);
+      return { ok: true };
+    },
+    []
+  );
 
   const signOut = useCallback(async () => {
     setAuthError(null);
@@ -193,8 +152,6 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         authError,
         clearError,
         signInWithEmail,
-        signInWithGoogle,
-        signInLocalDemo,
         signOut,
       }}
     >

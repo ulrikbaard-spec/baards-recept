@@ -1,25 +1,18 @@
-import React, { useState } from 'react';
+import React, { useRef, useState } from 'react';
 import { Navigate } from 'react-router-dom';
-import { ALLOWED_MEMBERS, FAMILY_NAME } from '@/config/family';
+import { Eye, EyeOff, Lock } from 'lucide-react';
+import { ALLOWED_MEMBERS, FAMILY_NAME, normalizeEmail } from '@/config/family';
 import { BrandMark } from '@/components/BrandMark';
 import { useAuth } from '@/hooks/useAuth';
-import { ArrowLeft, Mail } from 'lucide-react';
 
 export function LoginPage() {
-  const {
-    member,
-    loading,
-    isLiveSupabase,
-    authError,
-    clearError,
-    signInWithEmail,
-    signInWithGoogle,
-    signInLocalDemo,
-  } = useAuth();
+  const { member, loading, authError, clearError, signInWithEmail } = useAuth();
 
   const [email, setEmail] = useState('');
+  const [password, setPassword] = useState('');
+  const [showPassword, setShowPassword] = useState(false);
   const [submitting, setSubmitting] = useState(false);
-  const [magicLinkSentTo, setMagicLinkSentTo] = useState<string | null>(null);
+  const passwordInputRef = useRef<HTMLInputElement>(null);
 
   if (loading) {
     return (
@@ -33,15 +26,20 @@ export function LoginPage() {
     return <Navigate to="/" replace />;
   }
 
-  const handleEmailSubmit = async (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setSubmitting(true);
-    const res = await signInWithEmail(email);
+    await signInWithEmail(email, password);
     setSubmitting(false);
-    if (res.ok && res.magicLinkSent) {
-      setMagicLinkSentTo(email.trim().toLowerCase());
-    }
   };
+
+  const handlePickMember = (memberEmail: string) => {
+    setEmail(memberEmail);
+    if (authError) clearError();
+    passwordInputRef.current?.focus();
+  };
+
+  const selectedEmail = normalizeEmail(email);
 
   return (
     <div className="mx-auto flex min-h-screen w-full max-w-md flex-col justify-between px-6 py-10">
@@ -57,121 +55,106 @@ export function LoginPage() {
         </p>
       </div>
 
-      <div className="my-8 space-y-5">
-        {magicLinkSentTo ? (
-          <div className="animate-br-rise linne-shadow rounded-[22px] bg-[var(--surface)] p-6">
-            <div className="font-serif-editorial text-[24px] font-medium text-[var(--ink)]">
-              Kolla din inkorg
-            </div>
-            <p className="mt-2 text-[16px] leading-relaxed text-[var(--muted)]">
-              Vi har skickat en inloggningslänk till{' '}
-              <strong className="text-[var(--ink)]">{magicLinkSentTo}</strong>. Öppna länken för
-              att komma in i receptsamlingen.
-            </p>
-            <button
-              type="button"
-              onClick={() => {
-                setMagicLinkSentTo(null);
-                clearError();
-              }}
-              className="mt-5 inline-flex h-11 items-center gap-1.5 text-[15px] font-semibold text-[var(--acc-text)]"
-            >
-              <ArrowLeft size={17} />
-              Prova en annan e-postadress
-            </button>
+      <form onSubmit={handleSubmit} className="my-8 space-y-4">
+        <div>
+          <div className="mb-2 text-[13px] font-semibold text-[var(--muted)]">
+            Välj familjemedlem eller skriv e-post
           </div>
-        ) : (
-          <form onSubmit={handleEmailSubmit} className="space-y-3">
-            <label htmlFor="login-email" className="block text-[14px] font-semibold text-[var(--ink)]">
-              E-postadress
-            </label>
-            <input
-              id="login-email"
-              type="email"
-              autoComplete="email"
-              placeholder="namn@baard.se"
-              value={email}
-              onChange={(e) => {
-                setEmail(e.target.value);
-                if (authError) clearError();
-              }}
-              className="h-[54px] w-full rounded-2xl border border-[var(--line2)] bg-[var(--surface)] px-4 text-[17px] text-[var(--ink)] outline-none placeholder:text-[var(--muted)]"
-            />
-
-            {authError && (
-              <div
-                role="alert"
-                className="rounded-2xl bg-[var(--warn-soft)] px-4 py-3 text-[14px] font-medium text-[var(--warn-text)]"
-              >
-                {authError}
-              </div>
-            )}
-
-            <button
-              type="submit"
-              disabled={submitting}
-              className="flex h-[54px] w-full items-center justify-center gap-2 rounded-full bg-[var(--acc)] text-[17px] font-semibold text-[var(--acc-ink)] transition-opacity hover:opacity-95 disabled:opacity-60"
-            >
-              <Mail size={19} />
-              {submitting ? 'Kontrollerar...' : 'Logga in med e-post'}
-            </button>
-
-            {isLiveSupabase && (
-              <button
-                type="button"
-                onClick={() => void signInWithGoogle()}
-                className="flex h-[54px] w-full items-center justify-center gap-2.5 rounded-full border border-[var(--line2)] bg-[var(--surface)] text-[16px] font-semibold text-[var(--ink)] transition-colors hover:bg-[var(--surface2)]"
-              >
-                <span className="flex h-6 w-6 items-center justify-center rounded-full bg-white text-[14px] font-bold text-[#4285F4] shadow-[0_0_0_1px_#E0E0E0]">
-                  G
-                </span>
-                Fortsätt med Google
-              </button>
-            )}
-          </form>
-        )}
-
-        {!isLiveSupabase && !magicLinkSentTo && (
-          <div className="linne-shadow rounded-[22px] border border-[var(--line)] bg-[var(--surface)] p-4">
-            <div className="flex items-center justify-between gap-2">
-              <span className="text-[14px] font-bold text-[var(--ink)]">
-                Snabbval i lokalt läge
-              </span>
-              <span className="rounded-full bg-[var(--herb-soft)] px-2.5 py-0.5 text-[12px] font-bold text-[var(--herb-text)]">
-                Steg 1
-              </span>
-            </div>
-            <p className="mt-1 text-[13px] text-[var(--muted)]">
-              Välj en familjemedlem för att testa appen direkt utan databasnycklar:
-            </p>
-            <div className="mt-3 grid grid-cols-2 gap-2">
-              {ALLOWED_MEMBERS.map((m) => (
+          <div className="grid grid-cols-4 gap-2">
+            {ALLOWED_MEMBERS.map((m) => {
+              const active = selectedEmail === m.email;
+              return (
                 <button
                   key={m.email}
                   type="button"
-                  onClick={() => signInLocalDemo(m.email)}
-                  className="flex items-center gap-2.5 rounded-2xl border border-[var(--line)] bg-[var(--bg)] p-2.5 text-left transition-colors hover:border-[var(--line2)] hover:bg-[var(--surface2)]"
+                  onClick={() => handlePickMember(m.email)}
+                  className={`flex flex-col items-center gap-1.5 rounded-2xl border py-2.5 transition-colors ${
+                    active
+                      ? 'border-[var(--acc)] bg-[var(--acc-soft)]'
+                      : 'border-[var(--line)] bg-[var(--surface)] hover:bg-[var(--surface2)]'
+                  }`}
                 >
                   <span
-                    className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-[14px] font-bold text-[#2A211B]"
+                    className="flex h-9 w-9 items-center justify-center rounded-full text-[14px] font-bold text-[#2A211B]"
                     style={{ backgroundColor: m.avatarBg }}
                   >
                     {m.initial}
                   </span>
-                  <span className="min-w-0">
-                    <span className="block truncate text-[14px] font-semibold text-[var(--ink)]">
-                      {m.name}
-                    </span>
-                    <span className="block truncate text-[12px] text-[var(--muted)]">
-                      {m.email}
-                    </span>
-                  </span>
+                  <span className="text-[13px] font-semibold text-[var(--ink)]">{m.name}</span>
                 </button>
-              ))}
-            </div>
+              );
+            })}
+          </div>
+        </div>
+
+        <div className="space-y-1.5">
+          <label htmlFor="login-email" className="block text-[14px] font-semibold text-[var(--ink)]">
+            E-postadress
+          </label>
+          <input
+            id="login-email"
+            type="email"
+            autoComplete="email"
+            placeholder="namn@baard.se"
+            value={email}
+            onChange={(e) => {
+              setEmail(e.target.value);
+              if (authError) clearError();
+            }}
+            className="h-[52px] w-full rounded-2xl border border-[var(--line2)] bg-[var(--surface)] px-4 text-[17px] text-[var(--ink)] outline-none placeholder:text-[var(--muted)]"
+          />
+        </div>
+
+        <div className="space-y-1.5">
+          <label
+            htmlFor="login-password"
+            className="block text-[14px] font-semibold text-[var(--ink)]"
+          >
+            Lösenord
+          </label>
+          <div className="relative">
+            <input
+              ref={passwordInputRef}
+              id="login-password"
+              type={showPassword ? 'text' : 'password'}
+              autoComplete="current-password"
+              placeholder="Familjens lösenord"
+              value={password}
+              onChange={(e) => {
+                setPassword(e.target.value);
+                if (authError) clearError();
+              }}
+              className="h-[52px] w-full rounded-2xl border border-[var(--line2)] bg-[var(--surface)] pr-12 pl-4 text-[17px] text-[var(--ink)] outline-none placeholder:text-[var(--muted)]"
+            />
+            <button
+              type="button"
+              onClick={() => setShowPassword((prev) => !prev)}
+              aria-label={showPassword ? 'Dölj lösenord' : 'Visa lösenord'}
+              className="absolute top-1/2 right-2 flex h-9 w-9 -translate-y-1/2 items-center justify-center rounded-xl text-[var(--muted)] hover:bg-[var(--surface2)]"
+            >
+              {showPassword ? <EyeOff size={18} /> : <Eye size={18} />}
+            </button>
+          </div>
+        </div>
+
+        {authError && (
+          <div
+            role="alert"
+            className="rounded-2xl bg-[var(--warn-soft)] px-4 py-3 text-[14px] font-medium text-[var(--warn-text)]"
+          >
+            {authError}
           </div>
         )}
-      </div>
+
+        <button
+          type="submit"
+          disabled={submitting}
+          className="flex h-[54px] w-full items-center justify-center gap-2 rounded-full bg-[var(--acc)] text-[17px] font-semibold text-[var(--acc-ink)] transition-opacity hover:opacity-95 disabled:opacity-60"
+        >
+          <Lock size={18} />
+          {submitting ? 'Loggar in...' : 'Logga in'}
+        </button>
+      </form>
 
       <p className="text-center text-[13px] text-[var(--muted)]">
         Endast för ulrik@baard.se, maria@baard.se, oscar@baard.se och wilma@baard.se

@@ -1,5 +1,6 @@
 export const APP_NAME = 'Baards recept';
 export const FAMILY_NAME = 'Familjen Baard';
+export const FAMILY_PASSWORD = 'pom';
 
 export const RECIPE_CATEGORIES = [
   'Förrätt',
@@ -48,4 +49,32 @@ export function getFamilyMemberByEmail(
   if (!email) return null;
   const normalized = normalizeEmail(email);
   return ALLOWED_MEMBERS.find((member) => member.email === normalized) ?? null;
+}
+
+export type CredentialResult =
+  | { ok: true; member: FamilyMember }
+  | { ok: false; error: string };
+
+export function verifyFamilyCredentials(
+  rawEmail: string,
+  password: string
+): CredentialResult {
+  const email = normalizeEmail(rawEmail);
+  if (!email || !email.includes('@')) {
+    return { ok: false, error: 'Fyll i en giltig e-postadress.' };
+  }
+
+  const member = getFamilyMemberByEmail(email);
+  if (!member) {
+    return {
+      ok: false,
+      error: 'Den här e-postadressen har inte tillgång till Baards recept.',
+    };
+  }
+
+  if (password !== FAMILY_PASSWORD) {
+    return { ok: false, error: 'Fel lösenord.' };
+  }
+
+  return { ok: true, member };
 }
