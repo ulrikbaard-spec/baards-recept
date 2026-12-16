@@ -2,9 +2,11 @@ import { useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import {
   ArrowLeft,
+  CalendarPlus,
   Check,
   ChevronDown,
   Clock,
+  Heart,
   Info,
   Languages,
   Link2,
@@ -19,9 +21,11 @@ import {
   getFamilyMemberByEmail,
 } from '@/config/family';
 import { useAuth } from '@/hooks/useAuth';
+import { useMealPlan } from '@/hooks/useMealPlan';
 import { usePreferences } from '@/hooks/usePreferences';
 import { useRecipes } from '@/hooks/useRecipes';
 import { useShoppingList } from '@/hooks/useShoppingList';
+import { getIsoWeekNumber, getWeekDays } from '@/lib/mealPlan';
 import { formatRatingSv, formatRelativeCookedDate } from '@/lib/recipeMeta';
 import {
   convertTemperatureInText,
@@ -59,6 +63,12 @@ export function RecipeDetailPage() {
     markCookedToday,
   } = useRecipes();
   const { addRecipeIngredients } = useShoppingList();
+  const {
+    weekStart,
+    wishes,
+    addEntry: addMealPlanEntry,
+    toggleWish,
+  } = useMealPlan();
   const { units: defaultUnits } = usePreferences();
 
   const recipe = getRecipeById(id);
@@ -81,6 +91,22 @@ export function RecipeDetailPage() {
   const [showTranslated, setShowTranslated] = useState(false);
   const [translating, setTranslating] = useState(false);
   const [translateError, setTranslateError] = useState<string | null>(null);
+  const [weekPickerOpen, setWeekPickerOpen] = useState(false);
+  const [addingToWeek, setAddingToWeek] = useState(false);
+  const [addedToWeekDayName, setAddedToWeekDayName] = useState<string | null>(null);
+
+  const isoWeek = getIsoWeekNumber(weekStart);
+  const weekDays = useMemo(() => getWeekDays(weekStart), [weekStart]);
+  const isWishedThisWeek = Boolean(
+    id &&
+      currentUserEmail &&
+      wishes.some(
+        (w) => w.recipe_id === id && w.user_email.toLowerCase() === currentUserEmail
+      )
+  );
+  const wishCountThisWeek = id
+    ? wishes.filter((w) => w.recipe_id === id).length
+    : 0;
 
   useEffect(() => {
     setNoteText(myState?.personal_note ?? '');
@@ -338,7 +364,105 @@ export function RecipeDetailPage() {
                   : 'Visa svensk översättning'
                 : 'Översätt till svenska (AI)'}
           </button>
+
+          <button
+            type="button"
+            onClick={() => setWeekPickerOpen((prev) => !prev)}
+            className={`inline-flex h-9 items-center gap-1.5 rounded-full border px-3.5 text-[13px] font-semibold transition-colors ${
+              weekPickerOpen
+                ? 'border-[var(--acc)] bg-[var(--acc-soft)] text-[var(--acc-text)]'
+                : 'border-[var(--line2)] bg-[var(--surface)] text-[var(--ink)] hover:bg-[var(--surface2)]'
+            }`}
+          >
+            <CalendarPlus size={15} />
+            Lägg i veckomenyn
+          </button>
+
+          <button
+            type="button"
+            onClick={() => {
+              setStateError(null);
+              void toggleWish(recipe.id).catch((err) =>
+                setStateError(
+                  err instanceof Error
+                    ? err.message
+                    : 'Kunde inte uppdatera önskelistan.'
+                )
+              );
+            }}
+            className={`inline-flex h-9 items-center gap-1.5 rounded-full border px-3.5 text-[13px] font-semibold transition-colors ${
+              isWishedThisWeek
+                ? 'border-[var(--acc)] bg-[var(--acc)] text-[var(--acc-ink)]'
+                : 'border-[var(--line2)] bg-[var(--surface)] text-[var(--ink)] hover:bg-[var(--surface2)]'
+            }`}
+          >
+            <Heart
+              size={14}
+              className={isWishedThisWeek ? 'fill-current' : ''}
+            />
+            {isWishedThisWeek
+              ? `Önskad i v. ${isoWeek}${wishCountThisWeek > 1 ? ` (${wishCountThisWeek})` : ''}`
+              : `Önska i v. ${isoWeek}${wishCountThisWeek > 0 ? ` (${wishCountThisWeek})` : ''}`}
+          </button>
         </div>
+
+        {weekPickerOpen && (
+          <div className="linne-shadow mt-2.5 rounded-2xl bg-[var(--surface)] p-3">
+            <div className="text-[12px] font-semibold text-[var(--muted)]">
+              Välj dag i vecka {isoWeek} ({targetServings} port):
+            </div>
+            <div className="mt-2 flex flex-wrap gap-1.5">
+              {weekDays.map((day) => (
+                <button
+                  key={day.dayOfWeek}
+                  type="button"
+                  disabled={addingToWeek}
+                  onClick={() => {
+                    setAddingToWeek(true);
+                    setStateError(null);
+                    void addMealPlanEntry({
+                      day_of_week: day.dayOfWeek,
+                      recipe_id: recipe.id,
+                      servings: targetServings,
+                    })
+                      .then(() => {
+                        setWeekPickerOpen(false);
+                        setAddedToWeekDayName(day.fullName.toLowerCase());
+                        setTimeout(() => setAddedToWeekDayName(null), 5000);
+                      })
+                      .catch((err) =>
+                        setStateError(
+                          err instanceof Error
+                            ? err.message
+                            : 'Kunde inte lägga till i veckomenyn.'
+                        )
+                      )
+                      .finally(() => setAddingToWeek(false));
+                  }}
+                  className={`h-8 rounded-full px-3 text-[12px] font-semibold transition-colors disabled:opacity-50 ${
+                    day.isToday
+                      ? 'bg-[var(--acc)] text-[var(--acc-ink)]'
+                      : 'bg-[var(--surface2)] text-[var(--ink)] hover:bg-[var(--line)]'
+                  }`}
+                >
+                  {day.shortName}
+                </button>
+              ))}
+            </div>
+          </div>
+        )}
+
+        {addedToWeekDayName && (
+          <div className="mt-2.5 flex items-center justify-between gap-2 rounded-2xl bg-[var(--herb-soft)] px-4 py-2.5 text-[13px] font-semibold text-[var(--herb-text)]">
+            <span className="inline-flex items-center gap-1.5">
+              <Check size={15} strokeWidth={2.6} />
+              Tillagd på {addedToWeekDayName} i v. {isoWeek}!
+            </span>
+            <Link to="/veckomeny" className="underline underline-offset-4">
+              Visa veckomeny
+            </Link>
+          </div>
+        )}
 
         {translateError && (
           <div

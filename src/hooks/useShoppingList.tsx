@@ -34,6 +34,9 @@ interface ShoppingListContextValue {
   realtimeStatus: RealtimeStatus;
   addQuickItem: (rawText: string) => Promise<void>;
   addRecipeIngredients: (recipe: Recipe, servings: number) => Promise<number>;
+  addMultipleRecipesIngredients: (
+    itemsToAdd: Array<{ recipe: Recipe; servings: number }>
+  ) => Promise<{ itemCount: number; recipeCount: number }>;
   toggleItem: (id: string) => Promise<void>;
   removeItem: (id: string) => Promise<void>;
   clearChecked: () => Promise<void>;
@@ -145,6 +148,39 @@ export function ShoppingListProvider({ children }: { children: React.ReactNode }
     [aisleCache, items, loadData, member?.email]
   );
 
+  const addMultipleRecipesIngredients = useCallback(
+    async (
+      itemsToAdd: Array<{ recipe: Recipe; servings: number }>
+    ): Promise<{ itemCount: number; recipeCount: number }> => {
+      const incoming: NewShoppingItemInput[] = [];
+      let recipeCount = 0;
+
+      for (const { recipe, servings } of itemsToAdd) {
+        recipeCount += 1;
+        for (const ing of recipe.ingredients) {
+          const scaled = scaleIngredient(ing, recipe.servings, servings);
+          incoming.push({
+            item: ing.item,
+            quantity: scaled.quantity,
+            unit: ing.unit,
+            recipe_id: recipe.id,
+            recipe_title: recipe.title,
+          });
+        }
+      }
+
+      if (incoming.length === 0) {
+        return { itemCount: 0, recipeCount };
+      }
+
+      const plan = planShoppingMerge(items, incoming, aisleCache);
+      await applyShoppingMergeToStore(plan, member?.email ?? null);
+      await loadData(true);
+      return { itemCount: incoming.length, recipeCount };
+    },
+    [aisleCache, items, loadData, member?.email]
+  );
+
   const toggleItem = useCallback(
     async (id: string) => {
       const current = items.find((it) => it.id === id);
@@ -217,6 +253,7 @@ export function ShoppingListProvider({ children }: { children: React.ReactNode }
         realtimeStatus,
         addQuickItem,
         addRecipeIngredients,
+        addMultipleRecipesIngredients,
         toggleItem,
         removeItem,
         clearChecked,
