@@ -4,6 +4,7 @@ import { AppShell } from '@/components/AppShell';
 import { AuthProvider, useAuth } from '@/hooks/useAuth';
 import { PreferencesProvider } from '@/hooks/usePreferences';
 import { RecipesProvider } from '@/hooks/useRecipes';
+import { ShoppingListProvider } from '@/hooks/useShoppingList';
 import { GroceryPage } from '@/pages/GroceryPage';
 import { ImportPage } from '@/pages/ImportPage';
 import { LoginPage } from '@/pages/LoginPage';
@@ -35,7 +36,8 @@ export function App() {
     <PreferencesProvider>
       <AuthProvider>
         <RecipesProvider>
-          <BrowserRouter basename={import.meta.env.BASE_URL}>
+          <ShoppingListProvider>
+            <BrowserRouter basename={import.meta.env.BASE_URL}>
             <Routes>
               <Route path="/logga-in" element={<LoginPage />} />
               <Route
@@ -105,6 +107,7 @@ export function App() {
               <Route path="*" element={<Navigate to="/" replace />} />
             </Routes>
           </BrowserRouter>
+          </ShoppingListProvider>
         </RecipesProvider>
       </AuthProvider>
     </PreferencesProvider>

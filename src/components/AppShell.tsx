@@ -1,8 +1,10 @@
 import React from 'react';
 import { NavLink } from 'react-router-dom';
 import { BookOpen, CheckSquare, MoreHorizontal, Plus } from 'lucide-react';
+import { useShoppingList } from '@/hooks/useShoppingList';
 
 export function AppShell({ children }: { children: React.ReactNode }) {
+  const { uncheckedCount } = useShoppingList();
   return (
     <div className="min-h-screen bg-[var(--bg)] text-[var(--ink)]">
       <main className="mx-auto w-full max-w-2xl pb-32">{children}</main>
@@ -41,12 +43,19 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         <NavLink
           to="/inkopslista"
           className={({ isActive }) =>
-            `flex h-[58px] flex-col items-center justify-center gap-0.5 text-[12px] font-semibold transition-colors ${
+            `relative flex h-[58px] flex-col items-center justify-center gap-0.5 text-[12px] font-semibold transition-colors ${
               isActive ? 'text-[#FFFFFF]' : 'text-[var(--nav-muted)] hover:text-[#FFFFFF]'
             }`
           }
         >
-          <CheckSquare size={22} strokeWidth={1.8} />
+          <span className="relative">
+            <CheckSquare size={22} strokeWidth={1.8} />
+            {uncheckedCount > 0 && (
+              <span className="absolute -top-1.5 -right-2.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-[var(--acc)] px-1 text-[10px] font-bold text-[var(--acc-ink)]">
+                {uncheckedCount > 99 ? '99+' : uncheckedCount}
+              </span>
+            )}
+          </span>
           <span>Inköpslista</span>
         </NavLink>
 

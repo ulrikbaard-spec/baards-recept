@@ -1,0 +1,240 @@
+import React, {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useState,
+} from 'react';
+import { useAuth } from '@/hooks/useAuth';
+import { parseIngredientLine } from '@/lib/recipeParser';
+import { scaleIngredient } from '@/lib/scaling';
+import { planShoppingMerge } from '@/lib/shoppingMerge';
+import {
+  applyShoppingMergeToStore,
+  deleteShoppingItems,
+  fetchShoppingList,
+  toggleShoppingItemChecked,
+} from '@/services/shoppingList';
+import { isSupabaseConfigured, supabase } from '@/services/supabase';
+import type { Recipe } from '@/types/recipe';
+import type {
+  NewShoppingItemInput,
+  ShoppingAisle,
+  ShoppingItem,
+} from '@/types/shopping';
+
+export type RealtimeStatus = 'connected' | 'connecting' | 'local';
+
+interface ShoppingListContextValue {
+  items: ShoppingItem[];
+  uncheckedCount: number;
+  loading: boolean;
+  error: string | null;
+  realtimeStatus: RealtimeStatus;
+  addQuickItem: (rawText: string) => Promise<void>;
+  addRecipeIngredients: (recipe: Recipe, servings: number) => Promise<number>;
+  toggleItem: (id: string) => Promise<void>;
+  removeItem: (id: string) => Promise<void>;
+  clearChecked: () => Promise<void>;
+  removeRecipeFromList: (recipeId: string) => Promise<void>;
+  refresh: () => Promise<void>;
+}
+
+const ShoppingListContext = createContext<ShoppingListContextValue | null>(null);
+
+export function ShoppingListProvider({ children }: { children: React.ReactNode }) {
+  const { member } = useAuth();
+  const [items, setItems] = useState<ShoppingItem[]>([]);
+  const [aisleCache, setAisleCache] = useState<Record<string, ShoppingAisle>>({});
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+  const [realtimeStatus, setRealtimeStatus] = useState<RealtimeStatus>(
+    isSupabaseConfigured ? 'connecting' : 'local'
+  );
+
+  const loadData = useCallback(async (silent = false) => {
+    if (!silent) setLoading(true);
+    setError(null);
+    try {
+      const data = await fetchShoppingList();
+      setItems(data.items);
+      setAisleCache(data.aisleCache);
+    } catch (err) {
+      setError(
+        err instanceof Error ? err.message : 'Kunde inte hämta inköpslistan.'
+      );
+    } finally {
+      if (!silent) setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    void loadData(false);
+  }, [member?.email, loadData]);
+
+  useEffect(() => {
+    if (!isSupabaseConfigured || !supabase || !member) {
+      setRealtimeStatus('local');
+      return;
+    }
+
+    setRealtimeStatus('connecting');
+    const channel = supabase
+      .channel('baards-shopping-realtime')
+      .on(
+        'postgres_changes',
+        { event: '*', schema: 'public', table: 'shopping_items' },
+        () => {
+          void loadData(true);
+        }
+      )
+      .subscribe((status) => {
+        if (status === 'SUBSCRIBED') {
+          setRealtimeStatus('connected');
+        } else if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT') {
+          setRealtimeStatus('connecting');
+        }
+      });
+
+    return () => {
+      void supabase!.removeChannel(channel);
+    };
+  }, [loadData, member]);
+
+  const uncheckedCount = useMemo(
+    () => items.filter((it) => !it.checked).length,
+    [items]
+  );
+
+  const addQuickItem = useCallback(
+    async (rawText: string) => {
+      const trimmed = rawText.trim();
+      if (!trimmed) return;
+      const parsed = parseIngredientLine(trimmed);
+      const input: NewShoppingItemInput = {
+        item: parsed.item || trimmed,
+        quantity: parsed.quantity,
+        unit: parsed.unit,
+      };
+      const plan = planShoppingMerge(items, [input], aisleCache);
+      await applyShoppingMergeToStore(plan, member?.email ?? null);
+      await loadData(true);
+    },
+    [aisleCache, items, loadData, member?.email]
+  );
+
+  const addRecipeIngredients = useCallback(
+    async (recipe: Recipe, servings: number): Promise<number> => {
+      const incoming: NewShoppingItemInput[] = recipe.ingredients.map((ing) => {
+        const scaled = scaleIngredient(ing, recipe.servings, servings);
+        return {
+          item: ing.item,
+          quantity: scaled.quantity,
+          unit: ing.unit,
+          recipe_id: recipe.id,
+          recipe_title: recipe.title,
+        };
+      });
+
+      const plan = planShoppingMerge(items, incoming, aisleCache);
+      await applyShoppingMergeToStore(plan, member?.email ?? null);
+      await loadData(true);
+      return incoming.length;
+    },
+    [aisleCache, items, loadData, member?.email]
+  );
+
+  const toggleItem = useCallback(
+    async (id: string) => {
+      const current = items.find((it) => it.id === id);
+      if (!current) return;
+      const nextChecked = !current.checked;
+
+      setItems((prev) =>
+        prev.map((it) =>
+          it.id === id
+            ? {
+                ...it,
+                checked: nextChecked,
+                checked_by_email: nextChecked
+                  ? (member?.email.toLowerCase() ?? null)
+                  : null,
+              }
+            : it
+        )
+      );
+
+      try {
+        await toggleShoppingItemChecked(id, nextChecked);
+      } catch (err) {
+        setError(
+          err instanceof Error ? err.message : 'Kunde inte bocka av varan.'
+        );
+        await loadData(true);
+      }
+    },
+    [items, loadData, member?.email]
+  );
+
+  const removeItem = useCallback(
+    async (id: string) => {
+      setItems((prev) => prev.filter((it) => it.id !== id));
+      await deleteShoppingItems([id]);
+    },
+    []
+  );
+
+  const clearChecked = useCallback(async () => {
+    const checkedIds = items.filter((it) => it.checked).map((it) => it.id);
+    if (checkedIds.length === 0) return;
+    setItems((prev) => prev.filter((it) => !it.checked));
+    await deleteShoppingItems(checkedIds);
+  }, [items]);
+
+  const removeRecipeFromList = useCallback(
+    async (recipeId: string) => {
+      const matchingIds = items
+        .filter((it) => !it.checked && it.recipe_id === recipeId)
+        .map((it) => it.id);
+      if (matchingIds.length === 0) return;
+      const idSet = new Set(matchingIds);
+      setItems((prev) => prev.filter((it) => !idSet.has(it.id)));
+      await deleteShoppingItems(matchingIds);
+    },
+    [items]
+  );
+
+  const refresh = useCallback(() => loadData(false), [loadData]);
+
+  return (
+    <ShoppingListContext.Provider
+      value={{
+        items,
+        uncheckedCount,
+        loading,
+        error,
+        realtimeStatus,
+        addQuickItem,
+        addRecipeIngredients,
+        toggleItem,
+        removeItem,
+        clearChecked,
+        removeRecipeFromList,
+        refresh,
+      }}
+    >
+      {children}
+    </ShoppingListContext.Provider>
+  );
+}
+
+export function useShoppingList(): ShoppingListContextValue {
+  const ctx = useContext(ShoppingListContext);
+  if (!ctx) {
+    throw new Error(
+      'useShoppingList måste användas inuti ShoppingListProvider'
+    );
+  }
+  return ctx;
+}

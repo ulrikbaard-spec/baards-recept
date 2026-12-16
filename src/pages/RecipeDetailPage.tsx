@@ -8,6 +8,7 @@ import {
   Info,
   Link2,
   Pencil,
+  ShoppingBag,
   Star,
   Trash2,
 } from 'lucide-react';
@@ -19,6 +20,7 @@ import {
 import { useAuth } from '@/hooks/useAuth';
 import { usePreferences } from '@/hooks/usePreferences';
 import { useRecipes } from '@/hooks/useRecipes';
+import { useShoppingList } from '@/hooks/useShoppingList';
 import { formatRatingSv, formatRelativeCookedDate } from '@/lib/recipeMeta';
 import {
   convertTemperatureInText,
@@ -50,6 +52,7 @@ export function RecipeDetailPage() {
     setRecipePersonalNote,
     markCookedToday,
   } = useRecipes();
+  const { addRecipeIngredients } = useShoppingList();
   const { units: defaultUnits } = usePreferences();
 
   const recipe = getRecipeById(id);
@@ -66,6 +69,8 @@ export function RecipeDetailPage() {
   const [noteText, setNoteText] = useState('');
   const [noteSaved, setNoteSaved] = useState(false);
   const [stateError, setStateError] = useState<string | null>(null);
+  const [addedToListCount, setAddedToListCount] = useState<number | null>(null);
+  const [addingToList, setAddingToList] = useState(false);
 
   useEffect(() => {
     setNoteText(myState?.personal_note ?? '');
@@ -384,6 +389,47 @@ export function RecipeDetailPage() {
             </div>
           )}
         </section>
+
+        <div className="mt-3.5">
+          {addedToListCount !== null ? (
+            <div className="flex items-center justify-between gap-3 rounded-full bg-[var(--herb-soft)] px-5 py-3 text-[15px] font-semibold text-[var(--herb-text)]">
+              <span className="inline-flex items-center gap-2">
+                <Check size={17} strokeWidth={2.6} />
+                {addedToListCount} ingredienser tillagda i listan!
+              </span>
+              <Link to="/inkopslista" className="underline underline-offset-4">
+                Visa lista
+              </Link>
+            </div>
+          ) : (
+            <button
+              type="button"
+              disabled={addingToList}
+              onClick={() => {
+                setAddingToList(true);
+                void addRecipeIngredients(recipe, targetServings)
+                  .then((count) => {
+                    setAddedToListCount(count);
+                    setTimeout(() => setAddedToListCount(null), 4000);
+                  })
+                  .catch((err) =>
+                    setStateError(
+                      err instanceof Error
+                        ? err.message
+                        : 'Kunde inte lägga till i inköpslistan.'
+                    )
+                  )
+                  .finally(() => setAddingToList(false));
+              }}
+              className="flex h-[52px] w-full items-center justify-center gap-2 rounded-full bg-[var(--acc)] text-[16px] font-semibold text-[var(--acc-ink)] transition-opacity hover:opacity-95 disabled:opacity-60"
+            >
+              <ShoppingBag size={18} />
+              {addingToList
+                ? 'Lägger till...'
+                : `Lägg till i inköpslista (${targetServings} port)`}
+            </button>
+          )}
+        </div>
 
         <section className="mt-7">
           <h2 className="font-serif-editorial text-[25px] font-medium text-[var(--ink)]">
