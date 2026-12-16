@@ -48,6 +48,16 @@ export function ImportPage() {
 
   const photoInputRef = useRef<HTMLInputElement>(null);
   const pdfInputRef = useRef<HTMLInputElement>(null);
+  const textAreaRef = useRef<HTMLTextAreaElement>(null);
+
+  const openPasteTextPanel = () => {
+    setError(null);
+    setOpenPanel('text');
+    requestAnimationFrame(() => {
+      textAreaRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      textAreaRef.current?.focus();
+    });
+  };
 
   const runImport = async (
     label: string,
@@ -166,17 +176,28 @@ export function ImportPage() {
       {error && (
         <div
           role="alert"
-          className="mt-4 flex items-start justify-between gap-3 rounded-2xl bg-[var(--warn-soft)] px-4 py-3 text-[14px] font-medium text-[var(--warn-text)]"
+          className="mt-4 rounded-2xl bg-[var(--warn-soft)] px-4 py-3 text-[14px] font-medium text-[var(--warn-text)]"
         >
-          <span>{error}</span>
-          <button
-            type="button"
-            onClick={() => setError(null)}
-            aria-label="Stäng felmeddelande"
-            className="shrink-0 p-0.5"
-          >
-            <X size={16} />
-          </button>
+          <div className="flex items-start justify-between gap-3">
+            <span>{error}</span>
+            <button
+              type="button"
+              onClick={() => setError(null)}
+              aria-label="Stäng felmeddelande"
+              className="shrink-0 p-0.5"
+            >
+              <X size={16} />
+            </button>
+          </div>
+          {error.includes('Klistra in text') && (
+            <button
+              type="button"
+              onClick={openPasteTextPanel}
+              className="mt-2.5 inline-flex h-9 items-center rounded-full bg-[var(--ink)] px-3.5 text-[13px] font-semibold text-[var(--bg)]"
+            >
+              Öppna Klistra in text
+            </button>
+          )}
         </div>
       )}
 
@@ -307,6 +328,7 @@ export function ImportPage() {
           {openPanel === 'text' && (
             <form onSubmit={handleTextSubmit} className="space-y-2.5 px-3.5 pb-4">
               <textarea
+                ref={textAreaRef}
                 rows={6}
                 value={textInput}
                 onChange={(e) => setTextInput(e.target.value)}

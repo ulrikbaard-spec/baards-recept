@@ -409,6 +409,19 @@ Deno.serve(async (req) => {
       });
 
       if (!pageRes.ok) {
+        if (
+          pageRes.status === 403 ||
+          pageRes.status === 401 ||
+          pageRes.headers.get('cf-mitigated')
+        ) {
+          return jsonResponse(
+            {
+              error:
+                'Den här webbsidan blockerar automatisk hämtning (t.ex. Cloudflare-botskydd). Öppna receptet i webbläsaren, kopiera texten och använd "Klistra in text" nedan.',
+            },
+            400
+          );
+        }
         return jsonResponse({ error: `Kunde inte hämta sidan (HTTP ${pageRes.status}).` }, 400);
       }
 

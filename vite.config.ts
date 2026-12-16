@@ -103,6 +103,17 @@ function recipeUrlProxyPlugin(): Plugin {
                 });
 
                 if (!response.ok) {
+                  if (
+                    response.status === 403 ||
+                    response.status === 401 ||
+                    response.headers.get('cf-mitigated')
+                  ) {
+                    sendJson(res, 400, {
+                      error:
+                        'Den här webbsidan blockerar automatisk hämtning (t.ex. Cloudflare-botskydd). Öppna receptet i webbläsaren, kopiera texten och använd "Klistra in text" nedan.',
+                    });
+                    return;
+                  }
                   sendJson(res, 400, {
                     error: `Kunde inte hämta sidan (HTTP ${response.status}).`,
                   });
