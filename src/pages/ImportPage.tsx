@@ -1,9 +1,10 @@
-import React, { useRef, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import {
   Camera,
   Check,
   ChevronRight,
+  ClipboardPaste,
   FileText,
   Link2,
   PenLine,
@@ -11,6 +12,11 @@ import {
   Type,
   X,
 } from 'lucide-react';
+import { PasteImageTarget } from '@/components/PasteImageTarget';
+import {
+  extractImageFromClipboardData,
+  readImageFromClipboard,
+} from '@/lib/clipboardImage';
 import {
   importFromPdf,
   importFromPhoto,
@@ -39,10 +45,11 @@ Gör så här:
 export function ImportPage() {
   const navigate = useNavigate();
 
-  const [openPanel, setOpenPanel] = useState<'url' | 'text' | null>('url');
+  const [openPanel, setOpenPanel] = useState<'url' | 'photo' | 'text' | null>('url');
   const [urlInput, setUrlInput] = useState('');
   const [textInput, setTextInput] = useState('');
   const [busyLabel, setBusyLabel] = useState<string | null>(null);
+  const [pastingPhoto, setPastingPhoto] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const cancelledRef = useRef(false);
 
@@ -59,34 +66,64 @@ export function ImportPage() {
     });
   };
 
-  const runImport = async (
-    label: string,
-    task: () => Promise<Awaited<ReturnType<typeof importFromUrl>>>
-  ) => {
-    cancelledRef.current = false;
-    setError(null);
-    setBusyLabel(label);
+  const runImport = useCallback(
+    async (
+      label: string,
+      task: () => Promise<Awaited<ReturnType<typeof importFromUrl>>>
+    ) => {
+      cancelledRef.current = false;
+      setError(null);
+      setBusyLabel(label);
 
+      try {
+        const result = await task();
+        if (cancelledRef.current) return;
+        navigate('/importera/granska', {
+          state: {
+            importedDraft: result.draft,
+            importMeta: result.meta,
+          },
+        });
+      } catch (err) {
+        if (cancelledRef.current) return;
+        setError(
+          err instanceof Error
+            ? err.message
+            : 'Kunde inte importera receptet. Kontrollera underlaget och prova igen.'
+        );
+      } finally {
+        if (!cancelledRef.current) {
+          setBusyLabel(null);
+        }
+      }
+    },
+    [navigate]
+  );
+
+  useEffect(() => {
+    if (busyLabel) return;
+    const onWindowPaste = (e: ClipboardEvent) => {
+      const file = extractImageFromClipboardData(e.clipboardData);
+      if (!file) return;
+      e.preventDefault();
+      void runImport('Inklistrad bild', () => importFromPhoto(file));
+    };
+    window.addEventListener('paste', onWindowPaste);
+    return () => window.removeEventListener('paste', onWindowPaste);
+  }, [busyLabel, runImport]);
+
+  const handlePastePhotoButton = async () => {
+    setError(null);
+    setPastingPhoto(true);
     try {
-      const result = await task();
-      if (cancelledRef.current) return;
-      navigate('/importera/granska', {
-        state: {
-          importedDraft: result.draft,
-          importMeta: result.meta,
-        },
-      });
+      const file = await readImageFromClipboard();
+      void runImport('Inklistrad bild', () => importFromPhoto(file));
     } catch (err) {
-      if (cancelledRef.current) return;
       setError(
-        err instanceof Error
-          ? err.message
-          : 'Kunde inte importera receptet. Kontrollera underlaget och prova igen.'
+        err instanceof Error ? err.message : 'Kunde inte läsa bild från urklipp.'
       );
     } finally {
-      if (!cancelledRef.current) {
-        setBusyLabel(null);
-      }
+      setPastingPhoto(false);
     }
   };
 
@@ -262,24 +299,66 @@ export function ImportPage() {
           )}
         </div>
 
-        <button
-          type="button"
-          onClick={() => photoInputRef.current?.click()}
-          className="linne-shadow flex items-center gap-3.5 rounded-[20px] bg-[var(--surface)] p-3.5 text-left transition-colors hover:bg-[var(--surface2)]/40"
-        >
-          <span className="flex h-[52px] w-[52px] shrink-0 items-center justify-center rounded-2xl bg-[var(--surface2)] text-[var(--ink)]">
-            <Camera size={23} strokeWidth={1.8} />
-          </span>
-          <span className="min-w-0 flex-1">
-            <span className="block text-[17px] font-bold text-[var(--ink)]">
-              Foto eller kamera
+        <div className="linne-shadow overflow-hidden rounded-[20px] bg-[var(--surface)]">
+          <button
+            type="button"
+            onClick={() => setOpenPanel((prev) => (prev === 'photo' ? null : 'photo'))}
+            className="flex w-full items-center gap-3.5 p-3.5 text-left"
+          >
+            <span className="flex h-[52px] w-[52px] shrink-0 items-center justify-center rounded-2xl bg-[var(--surface2)] text-[var(--ink)]">
+              <Camera size={23} strokeWidth={1.8} />
             </span>
-            <span className="mt-0.5 block text-[14px] leading-snug text-[var(--muted)]">
-              Fota en kokbokssida eller välj en sparad bild
+            <span className="min-w-0 flex-1">
+              <span className="block text-[17px] font-bold text-[var(--ink)]">
+                Foto eller kamera
+              </span>
+              <span className="mt-0.5 block text-[14px] leading-snug text-[var(--muted)]">
+                Fota en kokbokssida, välj sparad bild eller klistra in från urklipp
+              </span>
             </span>
-          </span>
-          <ChevronRight size={18} className="shrink-0 text-[var(--muted)]" />
-        </button>
+            <ChevronRight
+              size={18}
+              className={`shrink-0 text-[var(--muted)] transition-transform ${
+                openPanel === 'photo' ? 'rotate-90' : ''
+              }`}
+            />
+          </button>
+
+          {openPanel === 'photo' && (
+            <div className="space-y-2.5 px-3.5 pb-4">
+              <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                <button
+                  type="button"
+                  onClick={() => photoInputRef.current?.click()}
+                  className="flex h-12 items-center justify-center gap-2 rounded-full bg-[var(--acc)] px-4 text-[15px] font-semibold text-[var(--acc-ink)] transition-opacity hover:opacity-95"
+                >
+                  <Camera size={17} />
+                  Välj foto / kamera
+                </button>
+                <button
+                  type="button"
+                  disabled={pastingPhoto}
+                  onClick={() => void handlePastePhotoButton()}
+                  className="flex h-12 items-center justify-center gap-2 rounded-full border border-[var(--line2)] bg-[var(--bg)] px-4 text-[15px] font-semibold text-[var(--ink)] transition-colors hover:bg-[var(--surface2)] disabled:opacity-60"
+                >
+                  <ClipboardPaste size={17} />
+                  {pastingPhoto ? 'Klistrar in...' : 'Klistra in bild från urklipp'}
+                </button>
+              </div>
+
+              <PasteImageTarget
+                onImagePasted={(file) =>
+                  void runImport('Inklistrad bild', () => importFromPhoto(file))
+                }
+                onNoImage={() =>
+                  setError(
+                    'Det fanns ingen bild i det du klistrade in. Kopiera en bild först och prova igen.'
+                  )
+                }
+              />
+            </div>
+          )}
+        </div>
 
         <button
           type="button"

@@ -1,17 +1,24 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { Link, useLocation, useNavigate, useParams } from 'react-router-dom';
 import {
   AlertTriangle,
   ArrowLeft,
   CheckCircle2,
+  ClipboardPaste,
   ImagePlus,
   Plus,
   Sparkles,
   Trash2,
   X,
 } from 'lucide-react';
+import { PasteImageTarget } from '@/components/PasteImageTarget';
 import { RECIPE_CATEGORIES, type RecipeCategory } from '@/config/family';
 import { useRecipes } from '@/hooks/useRecipes';
+import {
+  ClipboardImageError,
+  extractImageFromClipboardData,
+  readImageFromClipboard,
+} from '@/lib/clipboardImage';
 import { processRecipeImage } from '@/lib/image';
 import { findPossibleDuplicate } from '@/lib/recipeParser';
 import { formatEditableQuantity, parseQuantityInput } from '@/lib/scaling';
@@ -89,6 +96,8 @@ export function RecipeEditPage() {
   const [imagePath, setImagePath] = useState<string | null>(null);
   const [imageFile, setImageFile] = useState<Blob | null>(null);
   const [imageInfo, setImageInfo] = useState<string | null>(null);
+  const [pastingImage, setPastingImage] = useState(false);
+  const [showPasteFallback, setShowPasteFallback] = useState(false);
   const [ingredients, setIngredients] = useState<IngredientFormRow[]>([
     emptyIngredientRow(),
     emptyIngredientRow(),
@@ -188,9 +197,7 @@ export function RecipeEditPage() {
     );
   }, [existing, hydratedId]);
 
-  const handleImagePick = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
+  const applyImageFile = useCallback(async (file: File) => {
     setError(null);
     try {
       const processed = await processRecipeImage(file, {
@@ -200,6 +207,7 @@ export function RecipeEditPage() {
       setImageUrl(processed.dataUrl);
       setImageFile(processed.blob);
       setImagePath(null);
+      setShowPasteFallback(false);
       const kb = Math.max(1, Math.round(processed.sizeBytes / 1024));
       setImageInfo(
         `Bild optimerad (${processed.width}×${processed.height} px · ${kb} KB · EXIF-data borttagen)`
@@ -207,7 +215,46 @@ export function RecipeEditPage() {
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Kunde inte läsa bilden.');
     }
+  }, []);
+
+  const handleImagePick = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    await applyImageFile(file);
   };
+
+  const handlePasteImageButton = async () => {
+    setError(null);
+    setPastingImage(true);
+    try {
+      const file = await readImageFromClipboard();
+      await applyImageFile(file);
+    } catch (err) {
+      if (
+        err instanceof ClipboardImageError &&
+        (err.code === 'permission' || err.code === 'unsupported')
+      ) {
+        setShowPasteFallback(true);
+      }
+      setError(
+        err instanceof Error ? err.message : 'Kunde inte läsa bild från urklipp.'
+      );
+    } finally {
+      setPastingImage(false);
+    }
+  };
+
+  useEffect(() => {
+    const onWindowPaste = (e: ClipboardEvent) => {
+      const file = extractImageFromClipboardData(e.clipboardData);
+      if (!file) return;
+      e.preventDefault();
+      void applyImageFile(file);
+    };
+    window.addEventListener('paste', onWindowPaste);
+    return () => window.removeEventListener('paste', onWindowPaste);
+  }, [applyImageFile]);
 
   const handleAddTag = () => {
     const clean = tagInput.trim();
@@ -388,7 +435,17 @@ export function RecipeEditPage() {
               </div>
             )}
 
-            <div className="absolute right-2.5 bottom-2.5 flex gap-2">
+            <div className="absolute right-2.5 bottom-2.5 flex flex-wrap justify-end gap-2">
+              <button
+                type="button"
+                disabled={pastingImage}
+                onClick={() => void handlePasteImageButton()}
+                className="inline-flex h-10 items-center gap-1.5 rounded-full bg-[rgba(255,253,249,0.94)] px-3.5 text-[14px] font-semibold text-[#2A211B] shadow-sm disabled:opacity-60"
+              >
+                <ClipboardPaste size={15} />
+                <span>{pastingImage ? 'Klistrar...' : 'Klistra in'}</span>
+              </button>
+
               <label className="inline-flex h-10 cursor-pointer items-center gap-1.5 rounded-full bg-[rgba(255,253,249,0.94)] px-3.5 text-[14px] font-semibold text-[#2A211B] shadow-sm">
                 <ImagePlus size={15} />
                 <span>{imageUrl ? 'Byt foto' : 'Välj foto'}</span>
@@ -417,6 +474,17 @@ export function RecipeEditPage() {
               )}
             </div>
           </div>
+
+          {showPasteFallback && (
+            <div className="mt-2.5">
+              <PasteImageTarget
+                onImagePasted={(file) => void applyImageFile(file)}
+                onNoImage={() =>
+                  setError('Det fanns ingen bild i det du klistrade in. Kopiera en bild och prova igen.')
+                }
+              />
+            </div>
+          )}
 
           {imageInfo && (
             <p className="mt-1.5 text-[12px] font-medium text-[var(--herb-text)]">
