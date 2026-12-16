@@ -1,13 +1,53 @@
-import React, { useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { Check, ChevronDown, Copy, Plus, Share2, Trash2, X } from 'lucide-react';
+import {
+  Check,
+  ChevronDown,
+  Copy,
+  Plus,
+  RefreshCw,
+  Send,
+  Share2,
+  Trash2,
+  X,
+} from 'lucide-react';
 import { FAMILY_NAME, getFamilyMemberByEmail } from '@/config/family';
 import { useShoppingList } from '@/hooks/useShoppingList';
+import {
+  buildOurGroceriesItemLines,
+  DEFAULT_OURGROCERIES_LIST_NAME,
+  resolveTargetOurGroceriesList,
+  type OurGroceriesList,
+} from '@/lib/ourGroceries';
 import {
   formatOurGroceriesText,
   formatShoppingItemAmount,
 } from '@/lib/shoppingMerge';
+import {
+  fetchOurGroceriesLists,
+  sendToOurGroceries,
+} from '@/services/ourGroceries';
+import { isSupabaseConfigured } from '@/services/supabase';
 import { SHOPPING_AISLES } from '@/types/shopping';
+
+const LOCAL_OG_LIST_KEY = 'baards_ourgroceries_list_v1';
+
+function readStoredOgListName(): string {
+  try {
+    const val = window.localStorage.getItem(LOCAL_OG_LIST_KEY);
+    return val && val.trim() ? val.trim() : DEFAULT_OURGROCERIES_LIST_NAME;
+  } catch {
+    return DEFAULT_OURGROCERIES_LIST_NAME;
+  }
+}
+
+function saveStoredOgListName(name: string): void {
+  try {
+    window.localStorage.setItem(LOCAL_OG_LIST_KEY, name);
+  } catch {
+    // Ignorera lagringsfel
+  }
+}
 
 export function GroceryPage() {
   const {
@@ -26,6 +66,60 @@ export function GroceryPage() {
   const [adding, setAdding] = useState(false);
   const [showChecked, setShowChecked] = useState(true);
   const [copiedCount, setCopiedCount] = useState<number | null>(null);
+
+  const [ogLists, setOgLists] = useState<OurGroceriesList[]>([]);
+  const [ogConfigured, setOgConfigured] = useState<boolean | null>(null);
+  const [ogLoadingLists, setOgLoadingLists] = useState(false);
+  const [selectedListName, setSelectedListName] = useState<string>(() =>
+    readStoredOgListName()
+  );
+  const [ogSending, setOgSending] = useState(false);
+  const [ogSentInfo, setOgSentInfo] = useState<{
+    addedCount: number;
+    listName: string;
+  } | null>(null);
+  const [ogError, setOgError] = useState<string | null>(null);
+
+  const loadOgLists = useCallback(async (explicit = false) => {
+    if (!isSupabaseConfigured) {
+      setOgConfigured(false);
+      return;
+    }
+    setOgLoadingLists(true);
+    if (explicit) setOgError(null);
+    try {
+      const res = await fetchOurGroceriesLists();
+      setOgConfigured(res.configured);
+      setOgLists(res.lists);
+      if (res.lists.length > 0) {
+        const resolved = resolveTargetOurGroceriesList(
+          res.lists,
+          readStoredOgListName()
+        );
+        if (resolved) {
+          setSelectedListName(resolved.name);
+          saveStoredOgListName(resolved.name);
+        }
+      }
+      if (explicit && res.error) {
+        setOgError(res.error);
+      }
+    } catch (err) {
+      if (explicit) {
+        setOgError(
+          err instanceof Error
+            ? err.message
+            : 'Kunde inte hämta listor från OurGroceries.'
+        );
+      }
+    } finally {
+      setOgLoadingLists(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    void loadOgLists(false);
+  }, [loadOgLists]);
 
   const unchecked = useMemo(() => items.filter((i) => !i.checked), [items]);
   const checked = useMemo(() => items.filter((i) => i.checked), [items]);
@@ -87,6 +181,46 @@ export function GroceryPage() {
       }
     }
     await copyForOurGroceries();
+  };
+
+  const handleSendToOurGroceries = async () => {
+    const lines = buildOurGroceriesItemLines(items);
+    if (lines.length === 0) return;
+
+    setOgSending(true);
+    setOgError(null);
+    setOgSentInfo(null);
+
+    try {
+      const matched = resolveTargetOurGroceriesList(ogLists, selectedListName);
+      const res = await sendToOurGroceries({
+        items: lines,
+        listId:
+          matched?.name.toLowerCase() === selectedListName.trim().toLowerCase()
+            ? matched.id
+            : undefined,
+        listName: selectedListName || DEFAULT_OURGROCERIES_LIST_NAME,
+      });
+      setOgConfigured(true);
+      if (res.lists.length > 0) setOgLists(res.lists);
+      setSelectedListName(res.listName);
+      saveStoredOgListName(res.listName);
+      setOgSentInfo({ addedCount: res.addedCount, listName: res.listName });
+      setTimeout(() => setOgSentInfo(null), 5000);
+    } catch (err) {
+      setOgError(
+        err instanceof Error
+          ? err.message
+          : 'Kunde inte skicka till OurGroceries.'
+      );
+    } finally {
+      setOgSending(false);
+    }
+  };
+
+  const handleSelectListChange = (nextName: string) => {
+    setSelectedListName(nextName);
+    saveStoredOgListName(nextName);
   };
 
   return (
@@ -298,38 +432,121 @@ export function GroceryPage() {
 
       {(unchecked.length > 0 || checked.length > 0) && (
         <div className="mx-5 mt-6 rounded-[20px] bg-[var(--surface2)] p-4">
-          <button
-            type="button"
-            disabled={unchecked.length === 0}
-            onClick={() => void copyForOurGroceries()}
-            className="flex h-[50px] w-full items-center justify-center gap-2 rounded-full bg-[var(--acc)] text-[16px] font-semibold text-[var(--acc-ink)] transition-opacity disabled:opacity-50"
-          >
-            <Copy size={18} />
-            {copiedCount !== null
-              ? `Kopierat ${copiedCount} varor!`
-              : 'Kopiera till OurGroceries'}
-          </button>
-          <p className="mt-2.5 text-[13px] leading-relaxed text-[var(--muted)]">
-            Kopierar alla oavbockade varor grupperade per avdelning, en vara per rad.
-          </p>
-          <div className="mt-3 grid grid-cols-2 gap-2">
+          <div className="flex items-center justify-between gap-2 pb-3">
+            <label
+              htmlFor="og-list-select"
+              className="text-[13px] font-bold text-[var(--ink)]"
+            >
+              Lista i OurGroceries:
+            </label>
+
+            <div className="flex items-center gap-1.5">
+              {ogLists.length > 0 ? (
+                <div className="relative">
+                  <select
+                    id="og-list-select"
+                    value={selectedListName}
+                    onChange={(e) => handleSelectListChange(e.target.value)}
+                    className="h-9 appearance-none rounded-full border border-[var(--line2)] bg-[var(--surface)] pr-8 pl-3.5 text-[13px] font-semibold text-[var(--ink)] focus:border-[var(--acc)] focus:outline-none"
+                  >
+                    {ogLists.map((list) => (
+                      <option key={list.id} value={list.name}>
+                        {list.name}
+                      </option>
+                    ))}
+                  </select>
+                  <ChevronDown
+                    size={14}
+                    className="pointer-events-none absolute top-1/2 right-2.5 -translate-y-1/2 text-[var(--muted)]"
+                  />
+                </div>
+              ) : (
+                <span className="inline-flex h-9 items-center rounded-full border border-[var(--line2)] bg-[var(--surface)] px-3.5 text-[13px] font-semibold text-[var(--ink)]">
+                  {selectedListName}
+                </span>
+              )}
+
+              {isSupabaseConfigured && (
+                <button
+                  type="button"
+                  disabled={ogLoadingLists}
+                  onClick={() => void loadOgLists(true)}
+                  aria-label="Uppdatera listor från OurGroceries"
+                  className="flex h-9 w-9 items-center justify-center rounded-full border border-[var(--line2)] bg-[var(--surface)] text-[var(--muted)] hover:text-[var(--ink)] disabled:opacity-50"
+                >
+                  <RefreshCw
+                    size={14}
+                    className={ogLoadingLists ? 'animate-spin' : ''}
+                  />
+                </button>
+              )}
+            </div>
+          </div>
+
+          {ogSentInfo ? (
+            <div className="flex items-center justify-center gap-2 rounded-full bg-[var(--herb-soft)] px-4 py-3.5 text-[15px] font-semibold text-[var(--herb-text)]">
+              <Check size={18} strokeWidth={2.6} />
+              {ogSentInfo.addedCount} varor skickades direkt till{' '}
+              {ogSentInfo.listName} i OurGroceries!
+            </div>
+          ) : (
+            <button
+              type="button"
+              disabled={unchecked.length === 0 || ogSending}
+              onClick={() => void handleSendToOurGroceries()}
+              className="flex h-[50px] w-full items-center justify-center gap-2 rounded-full bg-[var(--acc)] text-[16px] font-semibold text-[var(--acc-ink)] transition-opacity disabled:opacity-50"
+            >
+              <Send size={17} />
+              {ogSending
+                ? `Skickar till ${selectedListName}...`
+                : `Skicka till OurGroceries (${selectedListName})`}
+            </button>
+          )}
+
+          {ogError && (
+            <div
+              role="alert"
+              className="mt-3 rounded-2xl bg-[var(--warn-soft)] px-3.5 py-2.5 text-[13px] leading-relaxed font-medium text-[var(--warn-text)]"
+            >
+              {ogError}
+            </div>
+          )}
+
+          {ogConfigured === false && !ogError && (
+            <p className="mt-2.5 text-[12px] leading-relaxed text-[var(--muted)]">
+              För direktskick: lägg till <code>OURGROCERIES_EMAIL</code> och{' '}
+              <code>OURGROCERIES_PASSWORD</code> under Edge Function Secrets i
+              Supabase.
+            </p>
+          )}
+
+          <div className="mt-3 grid grid-cols-3 gap-2">
+            <button
+              type="button"
+              disabled={unchecked.length === 0}
+              onClick={() => void copyForOurGroceries()}
+              className="flex h-11 items-center justify-center gap-1 rounded-full border border-[var(--line2)] bg-[var(--surface)] px-2 text-[13px] font-semibold text-[var(--ink)] disabled:opacity-50"
+            >
+              <Copy size={14} />
+              {copiedCount !== null ? `Kopierat!` : 'Kopiera'}
+            </button>
             <button
               type="button"
               disabled={unchecked.length === 0}
               onClick={() => void handleShare()}
-              className="flex h-11 items-center justify-center gap-1.5 rounded-full border border-[var(--line2)] bg-[var(--surface)] text-[14px] font-semibold text-[var(--ink)] disabled:opacity-50"
+              className="flex h-11 items-center justify-center gap-1 rounded-full border border-[var(--line2)] bg-[var(--surface)] px-2 text-[13px] font-semibold text-[var(--ink)] disabled:opacity-50"
             >
-              <Share2 size={15} />
-              Dela lista
+              <Share2 size={14} />
+              Dela
             </button>
             <button
               type="button"
               disabled={checked.length === 0}
               onClick={() => void clearChecked()}
-              className="flex h-11 items-center justify-center gap-1.5 rounded-full border border-[var(--line2)] bg-[var(--surface)] text-[14px] font-semibold text-[var(--ink)] disabled:opacity-50"
+              className="flex h-11 items-center justify-center gap-1 rounded-full border border-[var(--line2)] bg-[var(--surface)] px-2 text-[13px] font-semibold text-[var(--ink)] disabled:opacity-50"
             >
-              <Trash2 size={15} />
-              Rensa avbockade
+              <Trash2 size={14} />
+              Rensa
             </button>
           </div>
         </div>

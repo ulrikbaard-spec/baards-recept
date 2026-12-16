@@ -1,0 +1,132 @@
+import {
+  DEFAULT_OURGROCERIES_LIST_NAME,
+  type OurGroceriesList,
+} from '@/lib/ourGroceries';
+import { isSupabaseConfigured, supabase } from '@/services/supabase';
+
+interface EdgeListsResponse {
+  configured?: boolean;
+  defaultListName?: string;
+  lists?: OurGroceriesList[];
+  error?: string;
+}
+
+interface EdgeSendResponse {
+  addedCount: number;
+  listId: string;
+  listName: string;
+  lists: OurGroceriesList[];
+  error?: string;
+}
+
+async function extractEdgeErrorPayload(error: unknown): Promise<{
+  configured?: boolean;
+  message: string;
+}> {
+  const errObj = error as { message?: string; context?: unknown };
+  if (errObj?.context instanceof Response) {
+    try {
+      const parsed = (await errObj.context.clone().json()) as {
+        configured?: boolean;
+        error?: string;
+      };
+      if (parsed?.error) {
+        return {
+          configured: parsed.configured,
+          message: parsed.error,
+        };
+      }
+    } catch {
+      // Ignorera om svaret inte är JSON
+    }
+  }
+  return {
+    message: errObj?.message || 'Kunde inte kontakta OurGroceries.',
+  };
+}
+
+export async function fetchOurGroceriesLists(): Promise<{
+  configured: boolean;
+  lists: OurGroceriesList[];
+  error?: string;
+}> {
+  if (!isSupabaseConfigured || !supabase) {
+    return {
+      configured: false,
+      lists: [],
+      error: 'Supabase krävs för direktkoppling till OurGroceries.',
+    };
+  }
+
+  const { data, error } = await supabase.functions.invoke<EdgeListsResponse>(
+    'ourgroceries-sync',
+    {
+      body: { action: 'lists' },
+    }
+  );
+
+  if (error) {
+    const parsed = await extractEdgeErrorPayload(error);
+    return {
+      configured: parsed.configured ?? false,
+      lists: [],
+      error: parsed.message,
+    };
+  }
+
+  if (!data || data.error) {
+    return {
+      configured: data?.configured ?? false,
+      lists: data?.lists ?? [],
+      error: data?.error,
+    };
+  }
+
+  return {
+    configured: Boolean(data.configured ?? true),
+    lists: Array.isArray(data.lists) ? data.lists : [],
+  };
+}
+
+export async function sendToOurGroceries(params: {
+  items: string[];
+  listId?: string;
+  listName?: string;
+}): Promise<{
+  addedCount: number;
+  listId: string;
+  listName: string;
+  lists: OurGroceriesList[];
+}> {
+  if (!isSupabaseConfigured || !supabase) {
+    throw new Error('Supabase krävs för att skicka direkt till OurGroceries.');
+  }
+
+  const { data, error } = await supabase.functions.invoke<EdgeSendResponse>(
+    'ourgroceries-sync',
+    {
+      body: {
+        action: 'send',
+        items: params.items,
+        listId: params.listId,
+        listName: params.listName?.trim() || DEFAULT_OURGROCERIES_LIST_NAME,
+      },
+    }
+  );
+
+  if (error) {
+    const parsed = await extractEdgeErrorPayload(error);
+    throw new Error(parsed.message);
+  }
+
+  if (!data || data.error) {
+    throw new Error(data?.error || 'Kunde inte skicka till OurGroceries.');
+  }
+
+  return {
+    addedCount: data.addedCount,
+    listId: data.listId,
+    listName: data.listName,
+    lists: Array.isArray(data.lists) ? data.lists : [],
+  };
+}
