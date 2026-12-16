@@ -1,0 +1,19 @@
+{
+  "name": "Baards recept",
+  "short_name": "Baards recept",
+  "description": "Familjen Baards samlade recept och gemensamma inköpslista",
+  "start_url": ".",
+  "display": "standalone",
+  "orientation": "portrait",
+  "theme_color": "#B4472A",
+  "background_color": "#F6F1E9",
+  "lang": "sv-SE",
+  "icons": [
+    {
+      "src": "./icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}
