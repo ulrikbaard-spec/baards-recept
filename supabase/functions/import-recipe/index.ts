@@ -259,7 +259,7 @@ async function callGemini(params: {
     }
     throw new Error('GEMINI_API_KEY saknas i Supabase Edge Secrets.');
   }
-  const model = Deno.env.get('GEMINI_MODEL') || 'gemini-2.5-flash';
+  const model = Deno.env.get('GEMINI_MODEL') || 'gemini-3.5-flash-lite';
 
   const systemPrompt = `Du hjälper Familjen Baard att spara recept på svenska.
 Extrahera receptet och returnera ENBART giltig JSON med exakt denna struktur:

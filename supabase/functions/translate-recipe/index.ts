@@ -117,7 +117,7 @@ Deno.serve(async (req) => {
       );
     }
 
-    const model = Deno.env.get('GEMINI_MODEL') || 'gemini-2.5-flash';
+    const model = Deno.env.get('GEMINI_MODEL') || 'gemini-3.5-flash-lite';
     const promptPayload = {
       title: recipe.title,
       notes: recipe.notes,
