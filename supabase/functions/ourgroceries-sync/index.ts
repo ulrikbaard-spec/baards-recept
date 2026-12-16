@@ -54,22 +54,35 @@ async function signInOurGroceries(email: string, password: string): Promise<{
   cookie: string;
   teamId: string;
 }> {
-  const form = new FormData();
-  form.set('emailAddress', email);
-  form.set('password', password);
-  form.set('action', 'sign-in');
+  const bodyParams = new URLSearchParams();
+  bodyParams.set('emailAddress', email);
+  bodyParams.set('password', password.replace(/[\r\n]+/g, ''));
+  bodyParams.set('action', 'sign-in');
 
   const signInRes = await fetch(`${OURGROCERIES_BASE}/sign-in`, {
     method: 'POST',
-    body: form,
+    headers: {
+      'Content-Type': 'application/x-www-form-urlencoded',
+    },
+    body: bodyParams.toString(),
     redirect: 'manual',
     signal: AbortSignal.timeout(12000),
   });
 
   const cookie = extractSessionCookie(signInRes.headers);
   if (!cookie) {
+    let detail = '';
+    try {
+      const errHtml = await signInRes.text();
+      const errMatch = errHtml.match(/<div[^>]+class="[^"]*error[^"]*"[^>]*>([\s\S]*?)<\/div>/i);
+      if (errMatch?.[1]) {
+        detail = errMatch[1].replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 180);
+      }
+    } catch {
+      // Ignorera läsfel
+    }
     throw new Error(
-      'Kunde inte logga in på OurGroceries. Kontrollera OURGROCERIES_EMAIL och OURGROCERIES_PASSWORD.'
+      `Kunde inte logga in på OurGroceries (HTTP ${signInRes.status}${detail ? `: ${detail}` : ''}). Kontrollera e-post och lösenord i Supabase Edge Function Secrets.`
     );
   }
 
@@ -168,6 +181,7 @@ Deno.serve(async (req) => {
     const ogPassword =
       Deno.env.get('OURGROCERIES_PASSWORD') ||
       Deno.env.get('OUR_GROCERIES_PASSWORD') ||
+      Deno.env.get('OURGROCERIES_PASSW') ||
       '';
 
     if (!ogEmail || !ogPassword) {
