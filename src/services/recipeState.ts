@@ -186,17 +186,18 @@ export async function upsertUserRecipeState(params: {
 
 export async function logCookedToday(
   recipeId: string,
-  userEmail: string
+  userEmail: string,
+  cookedAtIso?: string
 ): Promise<CookLogEntry> {
   const normalizedEmail = userEmail.toLowerCase();
-  const now = new Date().toISOString();
+  const cookedAt = cookedAtIso ?? new Date().toISOString();
 
   if (!isSupabaseConfigured || !supabase) {
     const entry: CookLogEntry = {
       id: makeId(),
       recipe_id: recipeId,
       cooked_by_email: normalizedEmail,
-      cooked_at: now,
+      cooked_at: cookedAt,
     };
     const existing = readLocalCookLogs();
     saveLocalCookLogs([entry, ...existing]);
@@ -216,7 +217,7 @@ export async function logCookedToday(
     .insert({
       recipe_id: recipeId,
       cooked_by: session.user.id,
-      cooked_at: now,
+      cooked_at: cookedAt,
     })
     .select('*')
     .single();

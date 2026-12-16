@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import {
   ArrowLeft,
+  Calendar,
   CalendarPlus,
   Check,
   ChevronDown,
@@ -26,7 +27,13 @@ import { usePreferences } from '@/hooks/usePreferences';
 import { useRecipes } from '@/hooks/useRecipes';
 import { useShoppingList } from '@/hooks/useShoppingList';
 import { getIsoWeekNumber, getWeekDays } from '@/lib/mealPlan';
-import { formatRatingSv, formatRelativeCookedDate } from '@/lib/recipeMeta';
+import {
+  buildCookedAtIsoFromDate,
+  formatRatingSv,
+  formatRelativeCookedDate,
+  formatShortCookedDateSv,
+  getLocalDateInputValue,
+} from '@/lib/recipeMeta';
 import {
   convertTemperatureInText,
   formatScaledIngredient,
@@ -81,7 +88,12 @@ export function RecipeDetailPage() {
   const [checkedIds, setCheckedIds] = useState<Set<string>>(() => new Set());
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [deleting, setDeleting] = useState(false);
-  const [cookedFeedback, setCookedFeedback] = useState(false);
+  const [cookedFeedback, setCookedFeedback] = useState<string | null>(null);
+  const [customDateOpen, setCustomDateOpen] = useState(false);
+  const [customCookDate, setCustomCookDate] = useState<string>(() =>
+    getLocalDateInputValue(-1)
+  );
+  const [loggingCook, setLoggingCook] = useState(false);
   const [noteText, setNoteText] = useState('');
   const [noteSaved, setNoteSaved] = useState(false);
   const [stateError, setStateError] = useState<string | null>(null);
@@ -797,30 +809,95 @@ export function RecipeDetailPage() {
             </button>
           </div>
 
-          <button
-            type="button"
-            onClick={() => {
+          {(() => {
+            const handleLogCooked = (dateIso: string) => {
               setStateError(null);
-              void markCookedToday(recipe.id)
+              setLoggingCook(true);
+              void markCookedToday(recipe.id, buildCookedAtIsoFromDate(dateIso))
                 .then(() => {
-                  setCookedFeedback(true);
-                  setTimeout(() => setCookedFeedback(false), 2400);
+                  setCustomDateOpen(false);
+                  setCookedFeedback(`Loggad ${formatShortCookedDateSv(dateIso)}!`);
+                  setTimeout(() => setCookedFeedback(null), 2500);
                 })
                 .catch((err) =>
                   setStateError(
-                    err instanceof Error ? err.message : 'Kunde inte logga matlagning.'
+                    err instanceof Error
+                      ? err.message
+                      : 'Kunde inte logga matlagning.'
                   )
-                );
-            }}
-            className={`mt-4 flex h-[50px] w-full items-center justify-center gap-2 rounded-full border-[1.5px] text-[16px] font-semibold transition-colors ${
-              cookedFeedback
-                ? 'border-[var(--herb)] bg-[var(--herb-soft)] text-[var(--herb-text)]'
-                : 'border-[var(--ink)] text-[var(--ink)] hover:bg-[var(--surface2)]'
-            }`}
-          >
-            <Check size={18} strokeWidth={2.3} />
-            {cookedFeedback ? 'Loggad idag!' : 'Vi lagade den idag'}
-          </button>
+                )
+                .finally(() => setLoggingCook(false));
+            };
+
+            return (
+              <div className="mt-4 space-y-2">
+                <button
+                  type="button"
+                  disabled={loggingCook}
+                  onClick={() => handleLogCooked(getLocalDateInputValue(0))}
+                  className={`flex h-[50px] w-full items-center justify-center gap-2 rounded-full border-[1.5px] text-[16px] font-semibold transition-colors disabled:opacity-60 ${
+                    cookedFeedback
+                      ? 'border-[var(--herb)] bg-[var(--herb-soft)] text-[var(--herb-text)]'
+                      : 'border-[var(--ink)] text-[var(--ink)] hover:bg-[var(--surface2)]'
+                  }`}
+                >
+                  <Check size={18} strokeWidth={2.3} />
+                  {cookedFeedback ?? 'Vi lagade den idag'}
+                </button>
+
+                <div className="grid grid-cols-2 gap-2">
+                  <button
+                    type="button"
+                    disabled={loggingCook}
+                    onClick={() => handleLogCooked(getLocalDateInputValue(-1))}
+                    className="flex h-10 items-center justify-center rounded-full border border-[var(--line2)] bg-[var(--bg)] px-3 text-[13px] font-semibold text-[var(--ink)] transition-colors hover:bg-[var(--surface2)] disabled:opacity-60"
+                  >
+                    Vi lagade den igår
+                  </button>
+
+                  <button
+                    type="button"
+                    disabled={loggingCook}
+                    onClick={() => {
+                      setCustomCookDate(getLocalDateInputValue(-1));
+                      setCustomDateOpen((prev) => !prev);
+                    }}
+                    className={`flex h-10 items-center justify-center gap-1.5 rounded-full border px-3 text-[13px] font-semibold transition-colors disabled:opacity-60 ${
+                      customDateOpen
+                        ? 'border-[var(--acc)] bg-[var(--acc-soft)] text-[var(--acc-text)]'
+                        : 'border-[var(--line2)] bg-[var(--bg)] text-[var(--ink)] hover:bg-[var(--surface2)]'
+                    }`}
+                  >
+                    <Calendar size={14} />
+                    Välj datum
+                  </button>
+                </div>
+
+                {customDateOpen && (
+                  <div className="flex items-center gap-2 rounded-2xl bg-[var(--bg)] p-2.5">
+                    <input
+                      type="date"
+                      aria-label="Datum när rätten lagades"
+                      max={getLocalDateInputValue(0)}
+                      value={customCookDate}
+                      onChange={(e) => setCustomCookDate(e.target.value)}
+                      className="h-10 min-w-0 flex-1 rounded-xl border border-[var(--line2)] bg-[var(--surface)] px-3 text-[14px] text-[var(--ink)] outline-none focus:border-[var(--acc)]"
+                    />
+                    <button
+                      type="button"
+                      disabled={!customCookDate || loggingCook}
+                      onClick={() => {
+                        if (customCookDate) handleLogCooked(customCookDate);
+                      }}
+                      className="h-10 shrink-0 rounded-xl bg-[var(--ink)] px-4 text-[13px] font-semibold text-[var(--bg)] disabled:opacity-50"
+                    >
+                      Logga
+                    </button>
+                  </div>
+                )}
+              </div>
+            );
+          })()}
 
           <div className="mt-4 divide-y divide-[var(--line)]/60">
             {ALLOWED_MEMBERS.map((fam) => {

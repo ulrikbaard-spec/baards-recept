@@ -2,10 +2,13 @@ import { describe, expect, it } from 'vitest';
 import { SEED_RECIPES } from '@/data/seedRecipes';
 import type { CookLogEntry, RecipeUserState } from '@/types/recipe';
 import {
+  buildCookedAtIsoFromDate,
   buildRecipeMetaMap,
   filterAndSortRecipes,
   formatRatingSv,
   formatRelativeCookedDate,
+  formatShortCookedDateSv,
+  getLocalDateInputValue,
 } from './recipeMeta';
 
 describe('recipeMeta', () => {
@@ -135,5 +138,24 @@ describe('recipeMeta', () => {
       sortBy: 'newest',
     });
     expect(byTag.map((r) => r.id)).toEqual(['pasta-kyckling-soltorkad']);
+  });
+
+  it('hanterar valfritt matlagningsdatum (idag, igår och tidigare datum)', () => {
+    const now = new Date(2026, 11, 16, 15, 30, 0);
+    expect(getLocalDateInputValue(0, now)).toBe('2026-12-16');
+    expect(getLocalDateInputValue(-1, now)).toBe('2026-12-15');
+
+    expect(buildCookedAtIsoFromDate('2026-12-16', now)).toBe(now.toISOString());
+
+    const yesterdayIso = buildCookedAtIsoFromDate('2026-12-15', now);
+    expect(formatRelativeCookedDate(yesterdayIso, now)).toBe('Igår');
+
+    const earlierIso = buildCookedAtIsoFromDate('2026-12-11', now);
+    expect(formatRelativeCookedDate(earlierIso, now)).toBe('5 dgr sedan');
+
+    expect(formatShortCookedDateSv('2026-12-16', now)).toBe('idag');
+    expect(formatShortCookedDateSv('2026-12-15', now)).toBe('igår');
+    expect(formatShortCookedDateSv('2026-12-12', now)).toBe('12 dec');
+    expect(formatShortCookedDateSv('2025-11-04', now)).toBe('4 nov 2025');
   });
 });

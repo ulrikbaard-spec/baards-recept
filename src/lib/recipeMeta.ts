@@ -99,6 +99,70 @@ export function formatRelativeCookedDate(
   return `${months} mån sedan`;
 }
 
+const MONTHS_SHORT_SV = [
+  'jan',
+  'feb',
+  'mar',
+  'apr',
+  'maj',
+  'jun',
+  'jul',
+  'aug',
+  'sep',
+  'okt',
+  'nov',
+  'dec',
+] as const;
+
+export function getLocalDateInputValue(
+  offsetDays = 0,
+  now: Date = new Date()
+): string {
+  const target = new Date(
+    now.getFullYear(),
+    now.getMonth(),
+    now.getDate() + offsetDays
+  );
+  const y = target.getFullYear();
+  const m = String(target.getMonth() + 1).padStart(2, '0');
+  const d = String(target.getDate()).padStart(2, '0');
+  return `${y}-${m}-${d}`;
+}
+
+export function buildCookedAtIsoFromDate(
+  dateIso: string,
+  now: Date = new Date()
+): string {
+  const todayIso = getLocalDateInputValue(0, now);
+  if (dateIso.trim() === todayIso) {
+    return now.toISOString();
+  }
+  const match = dateIso.trim().match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  if (!match) {
+    return now.toISOString();
+  }
+  const [, y, m, d] = match;
+  return new Date(Number(y), Number(m) - 1, Number(d), 12, 0, 0).toISOString();
+}
+
+export function formatShortCookedDateSv(
+  dateIso: string,
+  now: Date = new Date()
+): string {
+  const clean = dateIso.trim();
+  if (clean === getLocalDateInputValue(0, now)) return 'idag';
+  if (clean === getLocalDateInputValue(-1, now)) return 'igår';
+  const match = clean.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  if (!match) return clean;
+  const year = Number(match[1]);
+  const monthIdx = Number(match[2]) - 1;
+  const day = Number(match[3]);
+  const monthLabel = MONTHS_SHORT_SV[monthIdx] ?? '';
+  return year === now.getFullYear()
+    ? `${day} ${monthLabel}`
+    : `${day} ${monthLabel} ${year}`;
+}
+
 export function formatRatingSv(rating: number | null): string {
   if (rating === null || !Number.isFinite(rating)) return '–';
   return rating.toFixed(1).replace('.', ',');

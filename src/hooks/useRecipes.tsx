@@ -40,7 +40,7 @@ interface RecipesContextValue {
   setRecipeRating: (recipeId: string, rating: number | null) => Promise<void>;
   setRecipeTried: (recipeId: string, tried: boolean) => Promise<void>;
   setRecipePersonalNote: (recipeId: string, note: string) => Promise<void>;
-  markCookedToday: (recipeId: string) => Promise<void>;
+  markCookedToday: (recipeId: string, cookedAtIso?: string) => Promise<void>;
   refresh: () => Promise<void>;
 }
 
@@ -183,11 +183,11 @@ export function RecipesProvider({ children }: { children: React.ReactNode }) {
   );
 
   const markCookedToday = useCallback(
-    async (recipeId: string) => {
+    async (recipeId: string, cookedAtIso?: string) => {
       const email = member?.email.toLowerCase();
       if (!email) return;
 
-      const entry = await logCookedToday(recipeId, email);
+      const entry = await logCookedToday(recipeId, email, cookedAtIso);
       setCookLogs((prev) => [entry, ...prev]);
       await applyUserStateUpdate(recipeId, { tried: true });
     },
