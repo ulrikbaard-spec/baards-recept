@@ -1,21 +1,46 @@
-import React, { createContext, useCallback, useContext, useEffect, useState } from 'react';
+import React, {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useState,
+} from 'react';
 import { useAuth } from '@/hooks/useAuth';
+import { buildRecipeMetaMap, EMPTY_RECIPE_META } from '@/lib/recipeMeta';
 import {
   createRecipe,
   deleteRecipe,
   fetchRecipes,
   updateRecipe,
 } from '@/services/recipes';
-import type { Recipe, RecipeDraft } from '@/types/recipe';
+import {
+  fetchAllRecipeState,
+  logCookedToday,
+  upsertUserRecipeState,
+} from '@/services/recipeState';
+import type {
+  CookLogEntry,
+  Recipe,
+  RecipeDraft,
+  RecipeMetaSummary,
+  RecipeUserState,
+} from '@/types/recipe';
 
 interface RecipesContextValue {
   recipes: Recipe[];
+  metaMap: Record<string, RecipeMetaSummary>;
   loading: boolean;
   error: string | null;
   getRecipeById: (id: string | undefined) => Recipe | undefined;
+  getRecipeMeta: (recipeId: string) => RecipeMetaSummary;
   addRecipe: (draft: RecipeDraft) => Promise<Recipe>;
   editRecipe: (id: string, draft: RecipeDraft) => Promise<Recipe>;
   removeRecipe: (id: string) => Promise<void>;
+  setRecipeRating: (recipeId: string, rating: number | null) => Promise<void>;
+  setRecipeTried: (recipeId: string, tried: boolean) => Promise<void>;
+  setRecipePersonalNote: (recipeId: string, note: string) => Promise<void>;
+  markCookedToday: (recipeId: string) => Promise<void>;
   refresh: () => Promise<void>;
 }
 
@@ -24,6 +49,8 @@ const RecipesContext = createContext<RecipesContextValue | null>(null);
 export function RecipesProvider({ children }: { children: React.ReactNode }) {
   const { member } = useAuth();
   const [recipes, setRecipes] = useState<Recipe[]>([]);
+  const [userStates, setUserStates] = useState<RecipeUserState[]>([]);
+  const [cookLogs, setCookLogs] = useState<CookLogEntry[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
@@ -31,8 +58,13 @@ export function RecipesProvider({ children }: { children: React.ReactNode }) {
     setLoading(true);
     setError(null);
     try {
-      const list = await fetchRecipes();
+      const [list, stateData] = await Promise.all([
+        fetchRecipes(),
+        fetchAllRecipeState(),
+      ]);
       setRecipes(list);
+      setUserStates(stateData.states);
+      setCookLogs(stateData.logs);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Kunde inte hämta recept.');
     } finally {
@@ -44,9 +76,19 @@ export function RecipesProvider({ children }: { children: React.ReactNode }) {
     void refresh();
   }, [member?.email, refresh]);
 
+  const metaMap = useMemo(
+    () => buildRecipeMetaMap(userStates, cookLogs),
+    [userStates, cookLogs]
+  );
+
   const getRecipeById = useCallback(
     (id: string | undefined) => recipes.find((r) => r.id === id),
     [recipes]
+  );
+
+  const getRecipeMeta = useCallback(
+    (recipeId: string) => metaMap[recipeId] ?? EMPTY_RECIPE_META,
+    [metaMap]
   );
 
   const addRecipe = useCallback(
@@ -69,16 +111,105 @@ export function RecipesProvider({ children }: { children: React.ReactNode }) {
     setRecipes((prev) => prev.filter((r) => r.id !== id));
   }, []);
 
+  const applyUserStateUpdate = useCallback(
+    async (
+      recipeId: string,
+      patch: Partial<Pick<RecipeUserState, 'rating' | 'tried' | 'personal_note'>>
+    ) => {
+      const email = member?.email.toLowerCase();
+      if (!email) return;
+
+      const current = userStates.find(
+        (s) => s.recipe_id === recipeId && s.user_email.toLowerCase() === email
+      );
+
+      const nextRating =
+        patch.rating !== undefined ? patch.rating : (current?.rating ?? null);
+      const nextTried =
+        patch.tried !== undefined ? patch.tried : (current?.tried ?? false);
+      const nextNote =
+        patch.personal_note !== undefined
+          ? patch.personal_note
+          : (current?.personal_note ?? null);
+
+      const optimistic: RecipeUserState = {
+        recipe_id: recipeId,
+        user_email: email,
+        rating: nextRating,
+        tried: nextTried,
+        personal_note: nextNote,
+        updated_at: new Date().toISOString(),
+      };
+
+      setUserStates((prev) => [
+        optimistic,
+        ...prev.filter(
+          (s) =>
+            !(s.recipe_id === recipeId && s.user_email.toLowerCase() === email)
+        ),
+      ]);
+
+      await upsertUserRecipeState({
+        recipeId,
+        userEmail: email,
+        rating: nextRating,
+        tried: nextTried,
+        personalNote: nextNote,
+      });
+    },
+    [member?.email, userStates]
+  );
+
+  const setRecipeRating = useCallback(
+    async (recipeId: string, rating: number | null) => {
+      await applyUserStateUpdate(recipeId, { rating });
+    },
+    [applyUserStateUpdate]
+  );
+
+  const setRecipeTried = useCallback(
+    async (recipeId: string, tried: boolean) => {
+      await applyUserStateUpdate(recipeId, { tried });
+    },
+    [applyUserStateUpdate]
+  );
+
+  const setRecipePersonalNote = useCallback(
+    async (recipeId: string, note: string) => {
+      const clean = note.trim() ? note : null;
+      await applyUserStateUpdate(recipeId, { personal_note: clean });
+    },
+    [applyUserStateUpdate]
+  );
+
+  const markCookedToday = useCallback(
+    async (recipeId: string) => {
+      const email = member?.email.toLowerCase();
+      if (!email) return;
+
+      const entry = await logCookedToday(recipeId, email);
+      setCookLogs((prev) => [entry, ...prev]);
+      await applyUserStateUpdate(recipeId, { tried: true });
+    },
+    [applyUserStateUpdate, member?.email]
+  );
+
   return (
     <RecipesContext.Provider
       value={{
         recipes,
+        metaMap,
         loading,
         error,
         getRecipeById,
+        getRecipeMeta,
         addRecipe,
         editRecipe,
         removeRecipe,
+        setRecipeRating,
+        setRecipeTried,
+        setRecipePersonalNote,
+        markCookedToday,
         refresh,
       }}
     >

@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import {
   ArrowLeft,
@@ -8,10 +8,18 @@ import {
   Info,
   Link2,
   Pencil,
+  Star,
   Trash2,
 } from 'lucide-react';
+import {
+  ALLOWED_MEMBERS,
+  FAMILY_NAME,
+  getFamilyMemberByEmail,
+} from '@/config/family';
+import { useAuth } from '@/hooks/useAuth';
 import { usePreferences } from '@/hooks/usePreferences';
 import { useRecipes } from '@/hooks/useRecipes';
+import { formatRatingSv, formatRelativeCookedDate } from '@/lib/recipeMeta';
 import {
   convertTemperatureInText,
   formatScaledIngredient,
@@ -31,16 +39,37 @@ function getRecipeInitials(title: string): string {
 export function RecipeDetailPage() {
   const { id } = useParams<{ id: string }>();
   const navigate = useNavigate();
-  const { getRecipeById, loading, removeRecipe } = useRecipes();
+  const { member } = useAuth();
+  const {
+    getRecipeById,
+    getRecipeMeta,
+    loading,
+    removeRecipe,
+    setRecipeRating,
+    setRecipeTried,
+    setRecipePersonalNote,
+    markCookedToday,
+  } = useRecipes();
   const { units: defaultUnits } = usePreferences();
 
   const recipe = getRecipeById(id);
+  const meta = getRecipeMeta(id ?? '');
+  const currentUserEmail = member?.email.toLowerCase() ?? '';
+  const myState = meta.userStates[currentUserEmail];
 
   const [targetServings, setTargetServings] = useState<number>(4);
   const [unitSystem, setUnitSystem] = useState<UnitSystem>(defaultUnits);
   const [checkedIds, setCheckedIds] = useState<Set<string>>(() => new Set());
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [deleting, setDeleting] = useState(false);
+  const [cookedFeedback, setCookedFeedback] = useState(false);
+  const [noteText, setNoteText] = useState('');
+  const [noteSaved, setNoteSaved] = useState(false);
+  const [stateError, setStateError] = useState<string | null>(null);
+
+  useEffect(() => {
+    setNoteText(myState?.personal_note ?? '');
+  }, [id, myState?.personal_note]);
 
   const groupedIngredients = useMemo(() => {
     if (!recipe) return [];
@@ -394,6 +423,221 @@ export function RecipeDetailPage() {
             </p>
           </section>
         )}
+
+        <section className="linne-shadow mt-7 rounded-[22px] bg-[var(--surface)] p-5">
+          <div className="flex items-start justify-between gap-3">
+            <div>
+              <h2 className="font-serif-editorial text-[24px] leading-tight font-medium text-[var(--ink)]">
+                {FAMILY_NAME}
+              </h2>
+              <p className="mt-0.5 text-[14px] text-[var(--muted)]">
+                {meta.cookCount > 0
+                  ? `Lagad ${meta.cookCount} ${meta.cookCount === 1 ? 'gång' : 'gånger'} · senast ${formatRelativeCookedDate(meta.lastCookedAt).toLowerCase()}`
+                  : 'Ej lagad än'}
+              </p>
+            </div>
+
+            <div className="shrink-0 text-right">
+              <div className="font-serif-editorial text-[32px] leading-none font-medium text-[var(--ink)]">
+                {formatRatingSv(meta.averageRating)}
+              </div>
+              <div className="mt-0.5 text-[12px] text-[var(--muted)]">
+                {meta.ratingCount > 0
+                  ? `Snitt (${meta.ratingCount} betyg)`
+                  : 'Snittbetyg'}
+              </div>
+            </div>
+          </div>
+
+          {stateError && (
+            <div
+              role="alert"
+              className="mt-3 rounded-xl bg-[var(--warn-soft)] px-3 py-2 text-[13px] font-medium text-[var(--warn-text)]"
+            >
+              {stateError}
+            </div>
+          )}
+
+          <div className="mt-4 text-[14px] font-bold text-[var(--ink)]">Mitt betyg</div>
+          <div className="mt-1 -ml-1.5 flex items-center gap-0.5">
+            {[1, 2, 3, 4, 5].map((star) => {
+              const filled = (myState?.rating ?? 0) >= star;
+              return (
+                <button
+                  key={star}
+                  type="button"
+                  aria-label={`Sätt betyg ${star} av 5`}
+                  onClick={() => {
+                    setStateError(null);
+                    const next = myState?.rating === star ? null : star;
+                    void setRecipeRating(recipe.id, next).catch((err) =>
+                      setStateError(
+                        err instanceof Error ? err.message : 'Kunde inte spara betyg.'
+                      )
+                    );
+                  }}
+                  className="flex h-11 w-11 items-center justify-center rounded-full transition-transform active:scale-90"
+                >
+                  <Star
+                    size={28}
+                    className={
+                      filled
+                        ? 'fill-[var(--acc)] text-[var(--acc)]'
+                        : 'fill-[var(--star-off)] text-[var(--star-off)]'
+                    }
+                  />
+                </button>
+              );
+            })}
+          </div>
+
+          <div className="mt-2 flex items-center justify-between border-y border-[var(--line)] py-3">
+            <span className="text-[16px] font-semibold text-[var(--ink)]">Provat</span>
+            <button
+              type="button"
+              role="switch"
+              aria-checked={Boolean(myState?.tried)}
+              aria-label="Provat"
+              onClick={() => {
+                setStateError(null);
+                void setRecipeTried(recipe.id, !myState?.tried).catch((err) =>
+                  setStateError(
+                    err instanceof Error ? err.message : 'Kunde inte uppdatera status.'
+                  )
+                );
+              }}
+              className={`relative h-8 w-[52px] rounded-full transition-colors ${
+                myState?.tried ? 'bg-[var(--herb)]' : 'bg-[var(--line2)]'
+              }`}
+            >
+              <span
+                className={`absolute top-[3px] left-[3px] h-[26px] w-[26px] rounded-full bg-white shadow-sm transition-transform ${
+                  myState?.tried ? 'translate-x-5' : 'translate-x-0'
+                }`}
+              />
+            </button>
+          </div>
+
+          <button
+            type="button"
+            onClick={() => {
+              setStateError(null);
+              void markCookedToday(recipe.id)
+                .then(() => {
+                  setCookedFeedback(true);
+                  setTimeout(() => setCookedFeedback(false), 2400);
+                })
+                .catch((err) =>
+                  setStateError(
+                    err instanceof Error ? err.message : 'Kunde inte logga matlagning.'
+                  )
+                );
+            }}
+            className={`mt-4 flex h-[50px] w-full items-center justify-center gap-2 rounded-full border-[1.5px] text-[16px] font-semibold transition-colors ${
+              cookedFeedback
+                ? 'border-[var(--herb)] bg-[var(--herb-soft)] text-[var(--herb-text)]'
+                : 'border-[var(--ink)] text-[var(--ink)] hover:bg-[var(--surface2)]'
+            }`}
+          >
+            <Check size={18} strokeWidth={2.3} />
+            {cookedFeedback ? 'Loggad idag!' : 'Vi lagade den idag'}
+          </button>
+
+          <div className="mt-4 divide-y divide-[var(--line)]/60">
+            {ALLOWED_MEMBERS.map((fam) => {
+              const famRating = meta.userStates[fam.email]?.rating ?? null;
+              return (
+                <div key={fam.email} className="flex items-center gap-3 py-2">
+                  <span
+                    className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-[13px] font-bold text-[#2A211B]"
+                    style={{ backgroundColor: fam.avatarBg }}
+                  >
+                    {fam.initial}
+                  </span>
+                  <span className="flex-1 text-[15px] font-medium text-[var(--ink)]">
+                    {fam.name}
+                  </span>
+                  {famRating !== null ? (
+                    <span className="flex items-center gap-0.5" aria-label={`${famRating} av 5`}>
+                      {[1, 2, 3, 4, 5].map((s) => (
+                        <Star
+                          key={s}
+                          size={14}
+                          className={
+                            s <= famRating
+                              ? 'fill-[var(--acc)] text-[var(--acc)]'
+                              : 'fill-[var(--star-off)] text-[var(--star-off)]'
+                          }
+                        />
+                      ))}
+                    </span>
+                  ) : (
+                    <span className="text-[13px] text-[var(--muted)]">Ej betygsatt</span>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+
+          {meta.cookLogs.length > 0 && (
+            <div className="mt-3 border-t border-[var(--line)] pt-3">
+              <div className="text-[13px] font-bold text-[var(--muted)]">
+                Senast lagad
+              </div>
+              <div className="mt-1.5 space-y-1">
+                {meta.cookLogs.slice(0, 3).map((entry) => {
+                  const who = getFamilyMemberByEmail(entry.cooked_by_email);
+                  return (
+                    <div
+                      key={entry.id}
+                      className="flex items-center justify-between text-[13px] text-[var(--muted)]"
+                    >
+                      <span>{who?.name ?? entry.cooked_by_email}</span>
+                      <span>{formatRelativeCookedDate(entry.cooked_at)}</span>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          )}
+
+          <div className="mt-4">
+            <div className="flex items-center justify-between">
+              <label
+                htmlFor="personal-recipe-note"
+                className="text-[14px] font-bold text-[var(--ink)]"
+              >
+                Min anteckning
+              </label>
+              {noteSaved && (
+                <span className="text-[12px] font-semibold text-[var(--herb-text)]">
+                  Sparad
+                </span>
+              )}
+            </div>
+            <textarea
+              id="personal-recipe-note"
+              rows={3}
+              value={noteText}
+              onChange={(e) => setNoteText(e.target.value)}
+              onBlur={() => {
+                if ((myState?.personal_note ?? '') === noteText) return;
+                void setRecipePersonalNote(recipe.id, noteText)
+                  .then(() => {
+                    setNoteSaved(true);
+                    setTimeout(() => setNoteSaved(false), 2000);
+                  })
+                  .catch((err) =>
+                    setStateError(
+                      err instanceof Error ? err.message : 'Kunde inte spara anteckning.'
+                    )
+                  );
+              }}
+              placeholder="Skriv en egen kommentar, t.ex. 'Ta lite mindre salt nästa gång'..."
+              className="mt-1.5 w-full rounded-2xl bg-[var(--bg)] p-3 text-[15px] leading-relaxed text-[var(--ink)] outline-none placeholder:text-[var(--muted)]"
+            />
+          </div>
+        </section>
 
         <div className="mt-7 flex flex-col gap-2.5">
           <Link

@@ -1,9 +1,45 @@
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { Clock, Plus, Search, X } from 'lucide-react';
+import {
+  Check,
+  ChevronDown,
+  Clock,
+  Plus,
+  Search,
+  SlidersHorizontal,
+  Star,
+  X,
+} from 'lucide-react';
 import { FAMILY_NAME, RECIPE_CATEGORIES, type RecipeCategory } from '@/config/family';
 import { useAuth } from '@/hooks/useAuth';
 import { useRecipes } from '@/hooks/useRecipes';
+import {
+  EMPTY_RECIPE_META,
+  filterAndSortRecipes,
+  formatRatingSv,
+  formatRelativeCookedDate,
+} from '@/lib/recipeMeta';
+import type { RecipeSortOption, TriedFilterOption } from '@/types/recipe';
+
+const SORT_LABELS: Record<RecipeSortOption, string> = {
+  newest: 'Nyast',
+  rating: 'Högst betyg',
+  lastCooked: 'Senast lagad',
+  title: 'Titel A–Ö',
+};
+
+const TRIED_OPTIONS: readonly { value: TriedFilterOption; label: string }[] = [
+  { value: 'all', label: 'Alla' },
+  { value: 'tried', label: 'Provade' },
+  { value: 'untried', label: 'Oprovade' },
+];
+
+const RATING_OPTIONS: readonly { value: number | null; label: string }[] = [
+  { value: null, label: 'Alla' },
+  { value: 3, label: '3+ ★' },
+  { value: 4, label: '4+ ★' },
+  { value: 4.5, label: '4,5+ ★' },
+];
 
 function getInitials(title: string): string {
   const words = title.trim().split(/\s+/).filter(Boolean);
@@ -14,26 +50,72 @@ function getInitials(title: string): string {
 
 export function RecipesPage() {
   const { member } = useAuth();
-  const { recipes, loading, error } = useRecipes();
+  const { recipes, metaMap, loading, error } = useRecipes();
+
   const [query, setQuery] = useState('');
   const [selectedCategory, setSelectedCategory] = useState<'Alla' | RecipeCategory>('Alla');
+  const [sortBy, setSortBy] = useState<RecipeSortOption>('newest');
+  const [filterOpen, setFilterOpen] = useState(false);
+  const [triedFilter, setTriedFilter] = useState<TriedFilterOption>('all');
+  const [minRating, setMinRating] = useState<number | null>(null);
+  const [selectedTags, setSelectedTags] = useState<string[]>([]);
 
-  const trimmedQuery = query.trim().toLowerCase();
+  const allTags = useMemo(() => {
+    const set = new Set<string>();
+    for (const r of recipes) {
+      for (const tag of r.tags) {
+        if (tag.trim()) set.add(tag.trim());
+      }
+    }
+    return [...set].sort((a, b) => a.localeCompare(b, 'sv'));
+  }, [recipes]);
 
-  const filtered = recipes.filter((recipe) => {
-    const matchesCategory =
-      selectedCategory === 'Alla' || recipe.category === selectedCategory;
+  const activeFilterCount =
+    (triedFilter !== 'all' ? 1 : 0) +
+    (minRating !== null ? 1 : 0) +
+    selectedTags.length;
 
-    if (!matchesCategory) return false;
-    if (!trimmedQuery) return true;
+  const filtered = useMemo(
+    () =>
+      filterAndSortRecipes({
+        recipes,
+        metaMap,
+        currentUserEmail: member?.email ?? null,
+        query,
+        category: selectedCategory,
+        triedFilter,
+        minRating,
+        selectedTags,
+        sortBy,
+      }),
+    [
+      recipes,
+      metaMap,
+      member?.email,
+      query,
+      selectedCategory,
+      triedFilter,
+      minRating,
+      selectedTags,
+      sortBy,
+    ]
+  );
 
-    const inTitle = recipe.title.toLowerCase().includes(trimmedQuery);
-    const inTags = recipe.tags.some((t) => t.toLowerCase().includes(trimmedQuery));
-    const inIngredients = recipe.ingredients.some((i) =>
-      i.item.toLowerCase().includes(trimmedQuery)
+  const toggleTag = (tag: string) => {
+    setSelectedTags((prev) =>
+      prev.includes(tag) ? prev.filter((t) => t !== tag) : [...prev, tag]
     );
-    return inTitle || inTags || inIngredients;
-  });
+  };
+
+  const clearAllFilters = () => {
+    setQuery('');
+    setSelectedCategory('Alla');
+    setTriedFilter('all');
+    setMinRating(null);
+    setSelectedTags([]);
+  };
+
+  const userEmailKey = member?.email.toLowerCase() ?? '';
 
   return (
     <div className="pt-10">
@@ -55,8 +137,8 @@ export function RecipesPage() {
         </Link>
       </header>
 
-      <div className="mt-4 px-5">
-        <div className="flex h-[50px] items-center gap-2.5 rounded-2xl border border-[var(--line)] bg-[var(--surface)] px-3.5 linne-shadow">
+      <div className="mt-4 flex gap-2 px-5">
+        <div className="flex h-[50px] min-w-0 flex-1 items-center gap-2.5 rounded-2xl border border-[var(--line)] bg-[var(--surface)] px-3.5 linne-shadow">
           <Search size={18} className="shrink-0 text-[var(--muted)]" />
           <input
             type="search"
@@ -76,7 +158,114 @@ export function RecipesPage() {
             </button>
           )}
         </div>
+
+        <button
+          type="button"
+          onClick={() => setFilterOpen((prev) => !prev)}
+          aria-label="Filtrera recept"
+          aria-expanded={filterOpen}
+          className="relative flex h-[50px] w-[50px] shrink-0 items-center justify-center rounded-2xl bg-[var(--ink)] text-[var(--bg)] transition-opacity hover:opacity-90"
+        >
+          <SlidersHorizontal size={19} />
+          {activeFilterCount > 0 && (
+            <span className="absolute -top-1.5 -right-1.5 flex h-5 min-w-5 items-center justify-center rounded-full bg-[var(--acc)] px-1 text-[11px] font-bold text-[var(--acc-ink)] ring-2 ring-[var(--bg)]">
+              {activeFilterCount}
+            </span>
+          )}
+        </button>
       </div>
+
+      {filterOpen && (
+        <div className="animate-br-rise linne-shadow mx-5 mt-3 rounded-[22px] border border-[var(--line)] bg-[var(--surface)] p-4">
+          <div className="flex items-center justify-between">
+            <span className="font-serif-editorial text-[22px] font-medium text-[var(--ink)]">
+              Filter
+            </span>
+            {activeFilterCount > 0 && (
+              <button
+                type="button"
+                onClick={clearAllFilters}
+                className="text-[14px] font-semibold text-[var(--acc-text)]"
+              >
+                Rensa filter
+              </button>
+            )}
+          </div>
+
+          <div className="mt-3">
+            <div className="mb-1.5 text-[13px] font-bold text-[var(--ink)]">Provat</div>
+            <div className="grid grid-cols-3 gap-1 rounded-[18px] bg-[var(--surface2)] p-1">
+              {TRIED_OPTIONS.map((opt) => {
+                const active = triedFilter === opt.value;
+                return (
+                  <button
+                    key={opt.value}
+                    type="button"
+                    onClick={() => setTriedFilter(opt.value)}
+                    className={`h-9 rounded-[14px] text-[13px] font-semibold transition-colors ${
+                      active
+                        ? 'bg-[var(--surface)] text-[var(--ink)] linne-shadow'
+                        : 'text-[var(--muted)] hover:text-[var(--ink)]'
+                    }`}
+                  >
+                    {opt.label}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          <div className="mt-3.5">
+            <div className="mb-1.5 text-[13px] font-bold text-[var(--ink)]">
+              Lägsta snittbetyg
+            </div>
+            <div className="grid grid-cols-4 gap-1.5">
+              {RATING_OPTIONS.map((opt) => {
+                const active = minRating === opt.value;
+                return (
+                  <button
+                    key={opt.label}
+                    type="button"
+                    onClick={() => setMinRating(opt.value)}
+                    className={`h-9 rounded-xl border text-[13px] font-bold transition-colors ${
+                      active
+                        ? 'border-[var(--ink)] bg-[var(--ink)] text-[var(--bg)]'
+                        : 'border-[var(--line2)] bg-[var(--bg)] text-[var(--ink)]'
+                    }`}
+                  >
+                    {opt.label}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          {allTags.length > 0 && (
+            <div className="mt-3.5">
+              <div className="mb-1.5 text-[13px] font-bold text-[var(--ink)]">Taggar</div>
+              <div className="flex flex-wrap gap-1.5">
+                {allTags.map((tag) => {
+                  const active = selectedTags.includes(tag);
+                  return (
+                    <button
+                      key={tag}
+                      type="button"
+                      onClick={() => toggleTag(tag)}
+                      className={`h-8 rounded-full border px-3 text-[13px] font-semibold transition-colors ${
+                        active
+                          ? 'border-[var(--acc)] bg-[var(--acc-soft)] text-[var(--acc-text)]'
+                          : 'border-[var(--line2)] bg-[var(--bg)] text-[var(--ink)]'
+                      }`}
+                    >
+                      {tag}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          )}
+        </div>
+      )}
 
       <div className="mt-3.5 flex flex-wrap gap-2 px-5">
         {(['Alla', ...RECIPE_CATEGORIES] as const).map((cat) => {
@@ -98,18 +287,39 @@ export function RecipesPage() {
         })}
       </div>
 
-      <div className="mt-3.5 flex items-center justify-between px-5">
+      <div className="mt-3.5 flex flex-wrap items-center justify-between gap-2 px-5">
         <span className="text-[14px] text-[var(--muted)]">
-          {loading ? 'Hämtar recept...' : `${filtered.length} recept`}
+          {loading
+            ? 'Hämtar recept...'
+            : `${filtered.length} ${filtered.length === 1 ? 'recept' : 'recept'}`}
         </span>
 
-        <Link
-          to="/recept/nytt"
-          className="inline-flex h-9 items-center gap-1 rounded-full bg-[var(--acc-soft)] px-3.5 text-[13px] font-bold text-[var(--acc-text)] transition-opacity hover:opacity-90"
-        >
-          <Plus size={15} strokeWidth={2.4} />
-          Nytt recept
-        </Link>
+        <div className="flex items-center gap-2">
+          <div className="relative inline-flex h-9 items-center gap-1 rounded-full px-2.5 text-[14px] font-semibold text-[var(--ink)] hover:bg-[var(--surface2)]">
+            <span>{SORT_LABELS[sortBy]}</span>
+            <ChevronDown size={15} />
+            <select
+              aria-label="Sortera recept"
+              value={sortBy}
+              onChange={(e) => setSortBy(e.target.value as RecipeSortOption)}
+              className="absolute inset-0 h-full w-full cursor-pointer opacity-0"
+            >
+              {(Object.keys(SORT_LABELS) as RecipeSortOption[]).map((key) => (
+                <option key={key} value={key}>
+                  {SORT_LABELS[key]}
+                </option>
+              ))}
+            </select>
+          </div>
+
+          <Link
+            to="/recept/nytt"
+            className="inline-flex h-9 items-center gap-1 rounded-full bg-[var(--acc-soft)] px-3.5 text-[13px] font-bold text-[var(--acc-text)] transition-opacity hover:opacity-90"
+          >
+            <Plus size={15} strokeWidth={2.4} />
+            Nytt recept
+          </Link>
+        </div>
       </div>
 
       {error && (
@@ -127,6 +337,9 @@ export function RecipesPage() {
             const totalMinutes =
               (recipe.prep_minutes ?? 0) + (recipe.cook_minutes ?? 0) || null;
             const initials = getInitials(recipe.title);
+            const meta = metaMap[recipe.id] ?? EMPTY_RECIPE_META;
+            const myTried = Boolean(meta.userStates[userEmailKey]?.tried);
+            const lastCookedText = formatRelativeCookedDate(meta.lastCookedAt);
 
             return (
               <Link
@@ -151,7 +364,7 @@ export function RecipesPage() {
                   )}
                 </div>
 
-                <div className="flex min-w-0 flex-1 flex-col justify-center gap-1.5 pr-1">
+                <div className="flex min-w-0 flex-1 flex-col justify-center gap-1 pr-1">
                   <h2 className="font-serif-editorial text-[20px] leading-[1.18] font-medium text-[var(--ink)]">
                     {recipe.title}
                   </h2>
@@ -164,21 +377,23 @@ export function RecipesPage() {
                         {totalMinutes} min
                       </span>
                     )}
-                    <span>{recipe.ingredients.length} ingredienser</span>
+                    {meta.averageRating !== null && (
+                      <span className="inline-flex items-center gap-1 font-bold text-[var(--ink)] whitespace-nowrap">
+                        <Star size={14} className="fill-[var(--acc)] text-[var(--acc)]" />
+                        {formatRatingSv(meta.averageRating)}
+                      </span>
+                    )}
                   </div>
 
-                  {recipe.tags.length > 0 && (
-                    <div className="flex flex-wrap gap-1">
-                      {recipe.tags.slice(0, 3).map((tag) => (
-                        <span
-                          key={tag}
-                          className="rounded-full bg-[var(--surface2)] px-2 py-0.5 text-[11px] font-semibold text-[var(--muted)]"
-                        >
-                          {tag}
-                        </span>
-                      ))}
-                    </div>
-                  )}
+                  <div className="flex flex-wrap items-center gap-2 text-[13px] text-[var(--muted)]">
+                    {myTried && (
+                      <span className="inline-flex h-[22px] items-center gap-1 rounded-full bg-[var(--herb-soft)] px-2 text-[12px] font-bold text-[var(--herb-text)]">
+                        <Check size={11} strokeWidth={3} />
+                        Provat
+                      </span>
+                    )}
+                    <span>{lastCookedText}</span>
+                  </div>
                 </div>
               </Link>
             );
@@ -189,7 +404,7 @@ export function RecipesPage() {
           <div className="font-serif-editorial text-[22px] text-[var(--ink)]">
             {recipes.length === 0
               ? 'Inga recept inlagda än'
-              : 'Inga recept matchade sökningen'}
+              : 'Inga recept matchade filtret'}
           </div>
           {recipes.length === 0 ? (
             <Link
@@ -201,13 +416,10 @@ export function RecipesPage() {
           ) : (
             <button
               type="button"
-              onClick={() => {
-                setQuery('');
-                setSelectedCategory('Alla');
-              }}
+              onClick={clearAllFilters}
               className="mt-3 h-11 rounded-full border border-[var(--line2)] bg-[var(--surface)] px-5 text-[15px] font-semibold text-[var(--ink)]"
             >
-              Visa alla recept
+              Rensa filter och sökning
             </button>
           )}
         </div>
