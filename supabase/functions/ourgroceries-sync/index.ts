@@ -160,15 +160,27 @@ Deno.serve(async (req) => {
       return jsonResponse({ error: 'Den här e-postadressen saknar behörighet.' }, 403);
     }
 
-    const ogEmail = Deno.env.get('OURGROCERIES_EMAIL')?.trim();
-    const ogPassword = Deno.env.get('OURGROCERIES_PASSWORD');
+    const ogEmail = (
+      Deno.env.get('OURGROCERIES_EMAIL') ||
+      Deno.env.get('OUR_GROCERIES_EMAIL') ||
+      ''
+    ).trim();
+    const ogPassword =
+      Deno.env.get('OURGROCERIES_PASSWORD') ||
+      Deno.env.get('OUR_GROCERIES_PASSWORD') ||
+      '';
 
     if (!ogEmail || !ogPassword) {
+      const missing = [
+        !ogEmail ? 'OURGROCERIES_EMAIL' : null,
+        !ogPassword ? 'OURGROCERIES_PASSWORD' : null,
+      ]
+        .filter(Boolean)
+        .join(' och ');
       return jsonResponse(
         {
           configured: false,
-          error:
-            'OurGroceries är inte kopplat än. Lägg till OURGROCERIES_EMAIL och OURGROCERIES_PASSWORD under Edge Function Secrets i Supabase-panelen.',
+          error: `OurGroceries är inte kopplat än. Saknar ${missing} under Edge Function Secrets i Supabase-panelen.`,
         },
         400
       );
