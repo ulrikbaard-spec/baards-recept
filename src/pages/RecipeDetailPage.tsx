@@ -6,6 +6,7 @@ import {
   ChevronDown,
   Clock,
   Info,
+  Languages,
   Link2,
   Pencil,
   ShoppingBag,
@@ -27,6 +28,11 @@ import {
   formatScaledIngredient,
   type UnitSystem,
 } from '@/lib/units';
+import {
+  fetchCachedTranslation,
+  requestSwedishTranslation,
+  type TranslatedRecipeData,
+} from '@/services/translateRecipe';
 import type { RecipeIngredient } from '@/types/recipe';
 
 const SERVING_OPTIONS = [1, 2, 3, 4, 5, 6, 7, 8] as const;
@@ -71,15 +77,62 @@ export function RecipeDetailPage() {
   const [stateError, setStateError] = useState<string | null>(null);
   const [addedToListCount, setAddedToListCount] = useState<number | null>(null);
   const [addingToList, setAddingToList] = useState(false);
+  const [translation, setTranslation] = useState<TranslatedRecipeData | null>(null);
+  const [showTranslated, setShowTranslated] = useState(false);
+  const [translating, setTranslating] = useState(false);
+  const [translateError, setTranslateError] = useState<string | null>(null);
 
   useEffect(() => {
     setNoteText(myState?.personal_note ?? '');
   }, [id, myState?.personal_note]);
 
+  useEffect(() => {
+    let active = true;
+    setTranslation(null);
+    setShowTranslated(false);
+    setTranslateError(null);
+    if (!id) return;
+    void fetchCachedTranslation(id).then((cached) => {
+      if (active && cached) {
+        setTranslation(cached);
+      }
+    });
+    return () => {
+      active = false;
+    };
+  }, [id]);
+
+  const activeIngredients = useMemo(() => {
+    if (!recipe) return [];
+    if (!showTranslated || !translation) return recipe.ingredients;
+    const map = new Map(translation.ingredients.map((t) => [t.id, t]));
+    return recipe.ingredients.map((ing) => {
+      const tr = map.get(ing.id);
+      if (!tr) return ing;
+      return {
+        ...ing,
+        group_name: tr.group_name ?? ing.group_name,
+        item: tr.item || ing.item,
+        note: tr.note ?? ing.note,
+      };
+    });
+  }, [recipe, showTranslated, translation]);
+
+  const activeSteps = useMemo(() => {
+    if (!recipe) return [];
+    if (!showTranslated || !translation) return recipe.steps;
+    const byId = new Map(translation.steps.map((s) => [s.id, s]));
+    const byNum = new Map(translation.steps.map((s) => [s.step_number, s]));
+    return recipe.steps.map((step) => {
+      const tr = byId.get(step.id) ?? byNum.get(step.step_number);
+      return tr?.instruction ? { ...step, instruction: tr.instruction } : step;
+    });
+  }, [recipe, showTranslated, translation]);
+
   const groupedIngredients = useMemo(() => {
     if (!recipe) return [];
     const groups: Array<{ title: string | null; items: RecipeIngredient[] }> = [];
-    for (const ing of recipe.ingredients) {
+    for (const ing of activeIngredients) {
       const groupTitle = ing.group_name?.trim() || null;
       const last = groups[groups.length - 1];
       if (!last || last.title !== groupTitle) {
@@ -89,7 +142,7 @@ export function RecipeDetailPage() {
       }
     }
     return groups;
-  }, [recipe]);
+  }, [activeIngredients, recipe]);
 
   if (loading) {
     return (
@@ -137,6 +190,31 @@ export function RecipeDetailPage() {
       return { ing, formatted };
     }),
   }));
+
+  const displayTitle =
+    showTranslated && translation ? translation.title : recipe.title;
+  const displayNotes =
+    showTranslated && translation ? translation.notes : recipe.notes;
+
+  const handleTranslateToggle = () => {
+    setTranslateError(null);
+    if (translation) {
+      setShowTranslated((prev) => !prev);
+      return;
+    }
+    setTranslating(true);
+    void requestSwedishTranslation(recipe.id)
+      .then((res) => {
+        setTranslation(res);
+        setShowTranslated(true);
+      })
+      .catch((err) => {
+        setTranslateError(
+          err instanceof Error ? err.message : 'Kunde inte översätta receptet.'
+        );
+      })
+      .finally(() => setTranslating(false));
+  };
 
   const toggleIngredient = (ingId: string) => {
     setCheckedIds((prev) => {
@@ -216,7 +294,7 @@ export function RecipeDetailPage() {
         </div>
 
         <h1 className="font-serif-editorial mt-3.5 text-[32px] leading-[1.1] font-medium tracking-[-0.015em] text-[var(--ink)]">
-          {recipe.title}
+          {displayTitle}
         </h1>
 
         {(recipe.source_name || recipe.source_url) && (
@@ -237,6 +315,37 @@ export function RecipeDetailPage() {
                 <span className="text-[var(--ink)]">{recipe.source_name}</span>
               )}
             </span>
+          </div>
+        )}
+
+        <div className="mt-3 flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            disabled={translating}
+            onClick={handleTranslateToggle}
+            className={`inline-flex h-9 items-center gap-1.5 rounded-full border px-3.5 text-[13px] font-semibold transition-colors ${
+              showTranslated
+                ? 'border-[var(--herb)] bg-[var(--herb-soft)] text-[var(--herb-text)]'
+                : 'border-[var(--line2)] bg-[var(--surface)] text-[var(--ink)] hover:bg-[var(--surface2)]'
+            }`}
+          >
+            <Languages size={15} />
+            {translating
+              ? 'Översätter till svenska...'
+              : translation
+                ? showTranslated
+                  ? 'Visar svensk översättning · Visa original'
+                  : 'Visa svensk översättning'
+                : 'Översätt till svenska (AI)'}
+          </button>
+        </div>
+
+        {translateError && (
+          <div
+            role="alert"
+            className="mt-2.5 rounded-2xl bg-[var(--warn-soft)] px-3.5 py-2.5 text-[13px] font-medium text-[var(--warn-text)]"
+          >
+            {translateError}
           </div>
         )}
 
@@ -437,7 +546,7 @@ export function RecipeDetailPage() {
           </h2>
 
           <div className="mt-2">
-            {recipe.steps.map((step) => (
+            {activeSteps.map((step) => (
               <div
                 key={step.id}
                 className="grid grid-cols-[38px_1fr] gap-3.5 border-b border-[var(--line)] py-4 last:border-b-0"
@@ -461,11 +570,11 @@ export function RecipeDetailPage() {
           </div>
         </section>
 
-        {recipe.notes && (
+        {displayNotes && (
           <section className="linne-shadow mt-6 rounded-[20px] bg-[var(--surface)] p-4.5">
             <h2 className="text-[14px] font-bold text-[var(--ink)]">Anteckningar</h2>
             <p className="mt-1.5 text-[15px] leading-relaxed text-[var(--muted)]">
-              {recipe.notes}
+              {displayNotes}
             </p>
           </section>
         )}

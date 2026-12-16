@@ -1,4 +1,5 @@
-import { LogOut, Users } from 'lucide-react';
+import { useEffect, useState } from 'react';
+import { Check, Download, LogOut, Smartphone, Users } from 'lucide-react';
 import { ALLOWED_MEMBERS, FAMILY_NAME } from '@/config/family';
 import { useAuth } from '@/hooks/useAuth';
 import {
@@ -6,6 +7,18 @@ import {
   type ThemePreference,
   type UnitPreference,
 } from '@/hooks/usePreferences';
+import { useRecipes } from '@/hooks/useRecipes';
+import { useShoppingList } from '@/hooks/useShoppingList';
+import {
+  buildFamilyExportPayload,
+  downloadJsonExport,
+} from '@/lib/exportData';
+import { fetchMonthlyAiUsage, type MonthlyAiUsage } from '@/services/aiUsage';
+
+interface BeforeInstallPromptEvent extends Event {
+  prompt: () => Promise<void>;
+  userChoice: Promise<{ outcome: 'accepted' | 'dismissed' }>;
+}
 
 const UNIT_OPTIONS: readonly { value: UnitPreference; label: string }[] = [
   { value: 'metric', label: 'Metriskt (dl, msk, g)' },
@@ -21,14 +34,91 @@ const THEME_OPTIONS: readonly { value: ThemePreference; label: string }[] = [
 export function MorePage() {
   const { member, isLiveSupabase, signOut } = useAuth();
   const { units, theme, setUnits, setTheme } = usePreferences();
+  const { recipes, metaMap } = useRecipes();
+  const { items: shoppingItems, uncheckedCount } = useShoppingList();
+
+  const [exported, setExported] = useState(false);
+  const [aiUsage, setAiUsage] = useState<MonthlyAiUsage | null>(null);
+  const [installPrompt, setInstallPrompt] =
+    useState<BeforeInstallPromptEvent | null>(null);
+  const [installedApp, setInstalledApp] = useState(false);
+
+  useEffect(() => {
+    void fetchMonthlyAiUsage().then(setAiUsage);
+  }, []);
+
+  useEffect(() => {
+    const onBeforeInstall = (e: Event) => {
+      e.preventDefault();
+      setInstallPrompt(e as BeforeInstallPromptEvent);
+    };
+    const onInstalled = () => {
+      setInstalledApp(true);
+      setInstallPrompt(null);
+    };
+    window.addEventListener('beforeinstallprompt', onBeforeInstall);
+    window.addEventListener('appinstalled', onInstalled);
+    return () => {
+      window.removeEventListener('beforeinstallprompt', onBeforeInstall);
+      window.removeEventListener('appinstalled', onInstalled);
+    };
+  }, []);
+
+  const totalCooked = Object.values(metaMap).reduce(
+    (sum, m) => sum + m.cookCount,
+    0
+  );
+
+  const handleExport = () => {
+    const payload = buildFamilyExportPayload({
+      recipes,
+      metaMap,
+      shoppingItems,
+      exportedBy: member?.email ?? null,
+    });
+    downloadJsonExport(payload);
+    setExported(true);
+    setTimeout(() => setExported(false), 2600);
+  };
+
+  const handleInstallClick = async () => {
+    if (!installPrompt) return;
+    await installPrompt.prompt();
+    const res = await installPrompt.userChoice;
+    if (res.outcome === 'accepted') {
+      setInstalledApp(true);
+      setInstallPrompt(null);
+    }
+  };
 
   return (
-    <div className="px-5 pt-10">
+    <div className="px-5 pt-10 pb-8">
       <h1 className="font-serif-editorial text-[36px] leading-[1.08] font-medium tracking-[-0.015em] text-[var(--ink)]">
         Mer
       </h1>
 
-      <section className="mt-5">
+      <div className="mt-4 grid grid-cols-3 gap-2">
+        <div className="linne-shadow rounded-2xl bg-[var(--surface)] p-3 text-center">
+          <div className="font-serif-editorial text-[26px] leading-none font-medium text-[var(--ink)]">
+            {recipes.length}
+          </div>
+          <div className="mt-1 text-[12px] font-medium text-[var(--muted)]">Recept</div>
+        </div>
+        <div className="linne-shadow rounded-2xl bg-[var(--surface)] p-3 text-center">
+          <div className="font-serif-editorial text-[26px] leading-none font-medium text-[var(--ink)]">
+            {totalCooked}
+          </div>
+          <div className="mt-1 text-[12px] font-medium text-[var(--muted)]">Lagade</div>
+        </div>
+        <div className="linne-shadow rounded-2xl bg-[var(--surface)] p-3 text-center">
+          <div className="font-serif-editorial text-[26px] leading-none font-medium text-[var(--ink)]">
+            {uncheckedCount}
+          </div>
+          <div className="mt-1 text-[12px] font-medium text-[var(--muted)]">I listan</div>
+        </div>
+      </div>
+
+      <section className="mt-6">
         <div className="mb-2 flex items-center gap-2 text-[14px] font-bold text-[var(--ink)]">
           <Users size={16} className="text-[var(--muted)]" />
           <span>{FAMILY_NAME}</span>
@@ -39,7 +129,7 @@ export function MorePage() {
             return (
               <div
                 key={m.email}
-                className="flex min-h-[62px] items-center gap-3 border-b border-[var(--line)] last:border-b-0"
+                className="flex min-h-[60px] items-center gap-3 border-b border-[var(--line)] last:border-b-0"
               >
                 <span
                   className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full text-[15px] font-bold text-[#2A211B]"
@@ -109,6 +199,70 @@ export function MorePage() {
       </section>
 
       <section className="mt-6">
+        <div className="mb-2 text-[14px] font-bold text-[var(--ink)]">
+          Data & säkerhetskopia
+        </div>
+        <div className="linne-shadow overflow-hidden rounded-[22px] bg-[var(--surface)]">
+          <button
+            type="button"
+            onClick={handleExport}
+            className="flex h-14 w-full items-center gap-2.5 px-4 text-left text-[16px] font-semibold text-[var(--ink)] transition-colors hover:bg-[var(--surface2)]"
+          >
+            {exported ? (
+              <Check size={18} className="text-[var(--herb)]" />
+            ) : (
+              <Download size={18} className="text-[var(--acc)]" />
+            )}
+            <span>
+              {exported
+                ? 'Säkerhetskopia nedladdad!'
+                : 'Exportera alla recept (JSON)'}
+            </span>
+          </button>
+
+          {aiUsage && (
+            <div className="border-t border-[var(--line)] px-4 py-3 text-[13px] text-[var(--muted)]">
+              Importer & översättningar denna månad:{' '}
+              <strong className="text-[var(--ink)]">{aiUsage.totalImports} st</strong>{' '}
+              ({aiUsage.aiCalls} med AI · ca{' '}
+              {aiUsage.estimatedCostSek.toFixed(2).replace('.', ',')} kr)
+            </div>
+          )}
+        </div>
+      </section>
+
+      <section className="mt-5">
+        <div className="mb-2 flex items-center gap-2 text-[14px] font-bold text-[var(--ink)]">
+          <Smartphone size={15} className="text-[var(--muted)]" />
+          <span>App på hemskärmen</span>
+        </div>
+        <div className="linne-shadow rounded-[22px] bg-[var(--surface)] p-4">
+          {installedApp ? (
+            <p className="text-[14px] font-medium text-[var(--herb-text)]">
+              Baards recept är installerad som app på den här enheten.
+            </p>
+          ) : installPrompt ? (
+            <button
+              type="button"
+              onClick={() => void handleInstallClick()}
+              className="flex h-11 w-full items-center justify-center gap-2 rounded-full bg-[var(--acc)] text-[15px] font-semibold text-[var(--acc-ink)]"
+            >
+              <Smartphone size={16} />
+              Installera Baards recept som app
+            </button>
+          ) : (
+            <p className="text-[14px] leading-relaxed text-[var(--muted)]">
+              <strong>iPhone/iPad:</strong> Öppna i Safari → tryck på Dela-knappen →{' '}
+              <em>Lägg till på hemskärmen</em>.
+              <br />
+              <strong>Android:</strong> Öppna i Chrome → menyn ⋮ →{' '}
+              <em>Lägg till på startskärmen</em>.
+            </p>
+          )}
+        </div>
+      </section>
+
+      <section className="mt-6">
         <div className="mb-2 text-[14px] font-bold text-[var(--ink)]">Konto</div>
         <div className="linne-shadow overflow-hidden rounded-[22px] bg-[var(--surface)]">
           <div className="border-b border-[var(--line)] px-4 py-3.5">
@@ -117,7 +271,7 @@ export function MorePage() {
             </div>
             <div className="mt-0.5 text-[13px] text-[var(--muted)]">
               {isLiveSupabase
-                ? 'Ansluten till Supabase EU'
+                ? 'Ansluten till Supabase EU (Stockholm)'
                 : 'Lokalt förhandsvisningsläge (ingen .env ännu)'}
             </div>
           </div>
@@ -132,7 +286,9 @@ export function MorePage() {
         </div>
       </section>
 
-      <p className="mt-7 text-center text-[13px] text-[var(--muted)]">Baards recept · Steg 1</p>
+      <p className="mt-7 text-center text-[13px] text-[var(--muted)]">
+        Baards recept · v1.0
+      </p>
     </div>
   );
 }
