@@ -1,5 +1,5 @@
-import { useEffect, useState } from 'react';
-import { Check, Download, LogOut, Smartphone, Users } from 'lucide-react';
+import React, { useEffect, useRef, useState } from 'react';
+import { Check, Download, LogOut, Smartphone, Upload, Users } from 'lucide-react';
 import { ALLOWED_MEMBERS, FAMILY_NAME } from '@/config/family';
 import { useAuth } from '@/hooks/useAuth';
 import {
@@ -12,6 +12,8 @@ import { useShoppingList } from '@/hooks/useShoppingList';
 import {
   buildFamilyExportPayload,
   downloadJsonExport,
+  parseFamilyBackupJson,
+  type ParsedBackupPreview,
 } from '@/lib/exportData';
 import { fetchMonthlyAiUsage, type MonthlyAiUsage } from '@/services/aiUsage';
 
@@ -34,10 +36,15 @@ const THEME_OPTIONS: readonly { value: ThemePreference; label: string }[] = [
 export function MorePage() {
   const { member, isLiveSupabase, signOut } = useAuth();
   const { units, theme, setUnits, setTheme } = usePreferences();
-  const { recipes, metaMap } = useRecipes();
+  const { recipes, metaMap, addRecipe } = useRecipes();
   const { items: shoppingItems, uncheckedCount } = useShoppingList();
 
   const [exported, setExported] = useState(false);
+  const backupInputRef = useRef<HTMLInputElement>(null);
+  const [backupPreview, setBackupPreview] = useState<ParsedBackupPreview | null>(null);
+  const [backupError, setBackupError] = useState<string | null>(null);
+  const [importingBackup, setImportingBackup] = useState(false);
+  const [importedBackupCount, setImportedBackupCount] = useState<number | null>(null);
   const [aiUsage, setAiUsage] = useState<MonthlyAiUsage | null>(null);
   const [installPrompt, setInstallPrompt] =
     useState<BeforeInstallPromptEvent | null>(null);
@@ -79,6 +86,48 @@ export function MorePage() {
     downloadJsonExport(payload);
     setExported(true);
     setTimeout(() => setExported(false), 2600);
+  };
+
+  const handleBackupFilePicked = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    setBackupError(null);
+    setImportedBackupCount(null);
+    try {
+      const text = await file.text();
+      const preview = parseFamilyBackupJson(text, recipes);
+      setBackupPreview(preview);
+    } catch (err) {
+      setBackupPreview(null);
+      setBackupError(
+        err instanceof Error ? err.message : 'Kunde inte läsa säkerhetskopian.'
+      );
+    }
+  };
+
+  const handleConfirmBackupImport = async () => {
+    if (!backupPreview || backupPreview.newDrafts.length === 0) return;
+    setImportingBackup(true);
+    setBackupError(null);
+    let added = 0;
+    try {
+      for (const draft of backupPreview.newDrafts) {
+        await addRecipe(draft);
+        added += 1;
+      }
+      setBackupPreview(null);
+      setImportedBackupCount(added);
+      setTimeout(() => setImportedBackupCount(null), 5000);
+    } catch (err) {
+      setBackupError(
+        err instanceof Error
+          ? `Avbröts efter ${added} recept: ${err.message}`
+          : 'Kunde inte importera alla recept.'
+      );
+    } finally {
+      setImportingBackup(false);
+    }
   };
 
   const handleInstallClick = async () => {
@@ -219,6 +268,70 @@ export function MorePage() {
                 : 'Exportera alla recept (JSON)'}
             </span>
           </button>
+
+          <input
+            ref={backupInputRef}
+            type="file"
+            accept="application/json,.json"
+            onChange={(e) => void handleBackupFilePicked(e)}
+            className="hidden"
+          />
+
+          <button
+            type="button"
+            onClick={() => backupInputRef.current?.click()}
+            className="flex h-14 w-full items-center gap-2.5 border-t border-[var(--line)] px-4 text-left text-[16px] font-semibold text-[var(--ink)] transition-colors hover:bg-[var(--surface2)]"
+          >
+            {importedBackupCount !== null ? (
+              <Check size={18} className="text-[var(--herb)]" />
+            ) : (
+              <Upload size={18} className="text-[var(--acc)]" />
+            )}
+            <span>
+              {importedBackupCount !== null
+                ? `Importerade ${importedBackupCount} nya recept!`
+                : 'Importera säkerhetskopia (JSON)'}
+            </span>
+          </button>
+
+          {backupError && (
+            <div
+              role="alert"
+              className="mx-4 mb-3 rounded-2xl bg-[var(--warn-soft)] px-3.5 py-2.5 text-[13px] font-medium text-[var(--warn-text)]"
+            >
+              {backupError}
+            </div>
+          )}
+
+          {backupPreview && (
+            <div className="mx-4 mb-3 rounded-2xl bg-[var(--bg)] p-3.5 text-[13px]">
+              <p className="font-semibold text-[var(--ink)]">
+                Hittade {backupPreview.totalCount} recept:{' '}
+                {backupPreview.newDrafts.length} nya,{' '}
+                {backupPreview.duplicateTitles.length} finns redan.
+              </p>
+              <div className="mt-2.5 flex flex-wrap gap-2">
+                <button
+                  type="button"
+                  disabled={importingBackup || backupPreview.newDrafts.length === 0}
+                  onClick={() => void handleConfirmBackupImport()}
+                  className="inline-flex h-9 items-center rounded-full bg-[var(--acc)] px-4 text-[13px] font-semibold text-[var(--acc-ink)] disabled:opacity-50"
+                >
+                  {importingBackup
+                    ? 'Importerar...'
+                    : `Importera ${backupPreview.newDrafts.length} nya recept`}
+                </button>
+                <button
+                  type="button"
+                  disabled={importingBackup}
+                  onClick={() => setBackupPreview(null)}
+                  className="inline-flex h-9 items-center rounded-full border border-[var(--line2)] px-4 text-[13px] font-semibold text-[var(--ink)]"
+                >
+                  Avbryt
+                </button>
+              </div>
+            </div>
+          )}
 
           {aiUsage && (
             <div className="border-t border-[var(--line)] px-4 py-3 text-[13px] text-[var(--muted)]">

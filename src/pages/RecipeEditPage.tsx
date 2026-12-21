@@ -2,7 +2,9 @@ import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { Link, useLocation, useNavigate, useParams } from 'react-router-dom';
 import {
   AlertTriangle,
+  ArrowDown,
   ArrowLeft,
+  ArrowUp,
   CheckCircle2,
   ClipboardPaste,
   ImagePlus,
@@ -21,6 +23,7 @@ import {
 } from '@/lib/clipboardImage';
 import { processRecipeImage } from '@/lib/image';
 import { findPossibleDuplicate } from '@/lib/recipeParser';
+import { moveArrayItem } from '@/lib/recipeTools';
 import { formatEditableQuantity, parseQuantityInput } from '@/lib/scaling';
 import { COMMON_UNITS } from '@/lib/units';
 import { importFromText, type ImportResultMeta } from '@/services/importRecipe';
@@ -643,7 +646,7 @@ export function RecipeEditPage() {
           <div className="divide-y divide-[var(--line)]">
             {ingredients.map((row, idx) => (
               <div key={row.key} className="space-y-1.5 py-2.5">
-                <div className="grid grid-cols-[68px_68px_1fr_36px] gap-1.5">
+                <div className="grid grid-cols-[62px_62px_1fr_auto] gap-1.5">
                   <input
                     type="text"
                     aria-label={`Mängd rad ${idx + 1}`}
@@ -687,20 +690,44 @@ export function RecipeEditPage() {
                     }
                     className="h-11 min-w-0 rounded-xl border border-[var(--line2)] bg-[var(--surface)] px-2.5 text-[15px] text-[var(--ink)] outline-none placeholder:text-[var(--muted)]"
                   />
-                  <button
-                    type="button"
-                    aria-label="Ta bort ingrediens"
-                    onClick={() =>
-                      setIngredients((prev) =>
-                        prev.length > 1
-                          ? prev.filter((r) => r.key !== row.key)
-                          : [emptyIngredientRow()]
-                      )
-                    }
-                    className="flex h-11 items-center justify-center text-[var(--muted)] hover:text-[var(--danger)]"
-                  >
-                    <X size={17} />
-                  </button>
+                  <div className="flex items-center">
+                    <button
+                      type="button"
+                      disabled={idx === 0}
+                      aria-label={`Flytta ingrediens ${idx + 1} upp`}
+                      onClick={() =>
+                        setIngredients((prev) => moveArrayItem(prev, idx, idx - 1))
+                      }
+                      className="flex h-9 w-7 items-center justify-center rounded-lg text-[var(--muted)] hover:bg-[var(--surface2)] hover:text-[var(--ink)] disabled:opacity-30"
+                    >
+                      <ArrowUp size={15} />
+                    </button>
+                    <button
+                      type="button"
+                      disabled={idx === ingredients.length - 1}
+                      aria-label={`Flytta ingrediens ${idx + 1} ner`}
+                      onClick={() =>
+                        setIngredients((prev) => moveArrayItem(prev, idx, idx + 1))
+                      }
+                      className="flex h-9 w-7 items-center justify-center rounded-lg text-[var(--muted)] hover:bg-[var(--surface2)] hover:text-[var(--ink)] disabled:opacity-30"
+                    >
+                      <ArrowDown size={15} />
+                    </button>
+                    <button
+                      type="button"
+                      aria-label="Ta bort ingrediens"
+                      onClick={() =>
+                        setIngredients((prev) =>
+                          prev.length > 1
+                            ? prev.filter((r) => r.key !== row.key)
+                            : [emptyIngredientRow()]
+                        )
+                      }
+                      className="flex h-9 w-7 items-center justify-center rounded-lg text-[var(--muted)] hover:text-[var(--danger)]"
+                    >
+                      <X size={16} />
+                    </button>
+                  </div>
                 </div>
 
                 <div className="grid grid-cols-2 gap-1.5 pr-10">
@@ -790,20 +817,40 @@ export function RecipeEditPage() {
                     className="h-9 w-48 rounded-xl border border-dashed border-[var(--line2)] bg-transparent px-2.5 text-[13px] text-[var(--muted)] outline-none placeholder:text-[var(--muted)]/80"
                   />
                 </div>
-                <button
-                  type="button"
-                  aria-label="Ta bort steg"
-                  onClick={() =>
-                    setSteps((prev) =>
-                      prev.length > 1
-                        ? prev.filter((s) => s.key !== step.key)
-                        : [emptyStepRow()]
-                    )
-                  }
-                  className="flex h-11 items-center justify-center text-[var(--muted)] hover:text-[var(--danger)]"
-                >
-                  <X size={17} />
-                </button>
+                <div className="flex flex-col items-center gap-0.5 pt-1">
+                  <button
+                    type="button"
+                    disabled={idx === 0}
+                    aria-label={`Flytta steg ${idx + 1} upp`}
+                    onClick={() => setSteps((prev) => moveArrayItem(prev, idx, idx - 1))}
+                    className="flex h-8 w-8 items-center justify-center rounded-lg text-[var(--muted)] hover:bg-[var(--surface2)] hover:text-[var(--ink)] disabled:opacity-30"
+                  >
+                    <ArrowUp size={15} />
+                  </button>
+                  <button
+                    type="button"
+                    disabled={idx === steps.length - 1}
+                    aria-label={`Flytta steg ${idx + 1} ner`}
+                    onClick={() => setSteps((prev) => moveArrayItem(prev, idx, idx + 1))}
+                    className="flex h-8 w-8 items-center justify-center rounded-lg text-[var(--muted)] hover:bg-[var(--surface2)] hover:text-[var(--ink)] disabled:opacity-30"
+                  >
+                    <ArrowDown size={15} />
+                  </button>
+                  <button
+                    type="button"
+                    aria-label="Ta bort steg"
+                    onClick={() =>
+                      setSteps((prev) =>
+                        prev.length > 1
+                          ? prev.filter((s) => s.key !== step.key)
+                          : [emptyStepRow()]
+                      )
+                    }
+                    className="flex h-8 w-8 items-center justify-center rounded-lg text-[var(--muted)] hover:text-[var(--danger)]"
+                  >
+                    <X size={16} />
+                  </button>
+                </div>
               </div>
             ))}
           </div>

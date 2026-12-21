@@ -234,3 +234,15 @@ export async function logCookedToday(
     cooked_at: row.cooked_at,
   };
 }
+
+export async function deleteCookLogEntry(logId: string): Promise<void> {
+  if (!isSupabaseConfigured || !supabase) {
+    saveLocalCookLogs(readLocalCookLogs().filter((entry) => entry.id !== logId));
+    return;
+  }
+
+  const { error } = await supabase.from('cook_log').delete().eq('id', logId);
+  if (error) {
+    throw new Error(`Kunde inte ta bort loggningen: ${error.message}`);
+  }
+}

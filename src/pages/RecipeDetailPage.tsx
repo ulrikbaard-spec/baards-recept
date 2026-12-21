@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import {
   ArrowLeft,
+  Bookmark,
   Calendar,
   CalendarPlus,
   Check,
@@ -12,9 +13,12 @@ import {
   Languages,
   Link2,
   Pencil,
+  Printer,
+  Share2,
   ShoppingBag,
   Star,
   Trash2,
+  X,
 } from 'lucide-react';
 import {
   ALLOWED_MEMBERS,
@@ -22,6 +26,7 @@ import {
   getFamilyMemberByEmail,
 } from '@/config/family';
 import { useAuth } from '@/hooks/useAuth';
+import { useCollections } from '@/hooks/useCollections';
 import { useMealPlan } from '@/hooks/useMealPlan';
 import { usePreferences } from '@/hooks/usePreferences';
 import { useRecipes } from '@/hooks/useRecipes';
@@ -34,6 +39,10 @@ import {
   formatShortCookedDateSv,
   getLocalDateInputValue,
 } from '@/lib/recipeMeta';
+import {
+  formatCookLogDateSv,
+  formatRecipeShareText,
+} from '@/lib/recipeTools';
 import {
   convertTemperatureInText,
   formatScaledIngredient,
@@ -68,7 +77,14 @@ export function RecipeDetailPage() {
     setRecipeTried,
     setRecipePersonalNote,
     markCookedToday,
+    removeCookLog,
   } = useRecipes();
+  const {
+    collections,
+    createCollection,
+    toggleRecipeInCollection,
+    getCollectionsForRecipe,
+  } = useCollections();
   const { addRecipeIngredients } = useShoppingList();
   const {
     weekStart,
@@ -106,6 +122,14 @@ export function RecipeDetailPage() {
   const [weekPickerOpen, setWeekPickerOpen] = useState(false);
   const [addingToWeek, setAddingToWeek] = useState(false);
   const [addedToWeekDayName, setAddedToWeekDayName] = useState<string | null>(null);
+  const [collectionsOpen, setCollectionsOpen] = useState(false);
+  const [newCollectionName, setNewCollectionName] = useState('');
+  const [creatingCollection, setCreatingCollection] = useState(false);
+  const [sharedFeedback, setSharedFeedback] = useState<string | null>(null);
+  const [historyExpanded, setHistoryExpanded] = useState(false);
+  const [deletingLogId, setDeletingLogId] = useState<string | null>(null);
+
+  const recipeCollections = id ? getCollectionsForRecipe(id) : [];
 
   const isoWeek = getIsoWeekNumber(weekStart);
   const weekDays = useMemo(() => getWeekDays(weekStart), [weekStart]);
@@ -296,7 +320,7 @@ export function RecipeDetailPage() {
           </div>
         )}
 
-        <div className="absolute top-4 right-4 left-4 flex items-center justify-between">
+        <div className="absolute top-4 right-4 left-4 flex items-center justify-between print:hidden">
           <Link
             to="/"
             aria-label="Tillbaka"
@@ -316,11 +340,20 @@ export function RecipeDetailPage() {
         </div>
       </div>
 
-      <div className="relative -mt-7 rounded-t-[28px] bg-[var(--bg)] px-5 pt-6">
+      <div className="relative -mt-7 rounded-t-[28px] bg-[var(--bg)] px-5 pt-6 print:mt-0 print:rounded-none print:bg-white print:px-0 print:pt-4">
         <div className="flex flex-wrap gap-1.5">
           <span className="inline-flex h-[30px] items-center rounded-full bg-[var(--acc-soft)] px-3 text-[13px] font-bold text-[var(--acc-text)]">
             {recipe.category}
           </span>
+          {recipeCollections.map((col) => (
+            <span
+              key={col.id}
+              className="inline-flex h-[30px] items-center gap-1 rounded-full bg-[var(--herb-soft)] px-3 text-[13px] font-semibold text-[var(--herb-text)]"
+            >
+              <Bookmark size={12} className="fill-current" />
+              {col.name}
+            </span>
+          ))}
           {recipe.tags.map((tag) => (
             <span
               key={tag}
@@ -356,7 +389,7 @@ export function RecipeDetailPage() {
           </div>
         )}
 
-        <div className="mt-3 flex flex-wrap items-center gap-2">
+        <div className="mt-3 flex flex-wrap items-center gap-2 print:hidden">
           <button
             type="button"
             disabled={translating}
@@ -416,7 +449,152 @@ export function RecipeDetailPage() {
               ? `Önskad i v. ${isoWeek}${wishCountThisWeek > 1 ? ` (${wishCountThisWeek})` : ''}`
               : `Önska i v. ${isoWeek}${wishCountThisWeek > 0 ? ` (${wishCountThisWeek})` : ''}`}
           </button>
+
+          <button
+            type="button"
+            onClick={() => setCollectionsOpen((prev) => !prev)}
+            className={`inline-flex h-9 items-center gap-1.5 rounded-full border px-3.5 text-[13px] font-semibold transition-colors ${
+              collectionsOpen || recipeCollections.length > 0
+                ? 'border-[var(--herb)] bg-[var(--herb-soft)] text-[var(--herb-text)]'
+                : 'border-[var(--line2)] bg-[var(--surface)] text-[var(--ink)] hover:bg-[var(--surface2)]'
+            }`}
+          >
+            <Bookmark
+              size={14}
+              className={recipeCollections.length > 0 ? 'fill-current' : ''}
+            />
+            {recipeCollections.length > 0
+              ? `Samlingar (${recipeCollections.length})`
+              : 'Samlingar'}
+          </button>
+
+          <button
+            type="button"
+            onClick={() => {
+              const shareText = formatRecipeShareText({
+                title: displayTitle,
+                servings: targetServings,
+                originalServings: recipe.servings,
+                prepMinutes: recipe.prep_minutes,
+                cookMinutes: recipe.cook_minutes,
+                unitSystem,
+                ingredients: activeIngredients,
+                steps: activeSteps,
+                notes: displayNotes,
+                sourceUrl: recipe.source_url,
+              });
+              const copyFallback = () => {
+                void navigator.clipboard
+                  ?.writeText(shareText)
+                  .then(() => {
+                    setSharedFeedback('Kopierat!');
+                    setTimeout(() => setSharedFeedback(null), 2400);
+                  })
+                  .catch(() => setStateError('Kunde inte kopiera receptet.'));
+              };
+              if (navigator.share) {
+                void navigator
+                  .share({ title: displayTitle, text: shareText })
+                  .catch(() => copyFallback());
+              } else {
+                copyFallback();
+              }
+            }}
+            className="inline-flex h-9 items-center gap-1.5 rounded-full border border-[var(--line2)] bg-[var(--surface)] px-3.5 text-[13px] font-semibold text-[var(--ink)] transition-colors hover:bg-[var(--surface2)]"
+          >
+            <Share2 size={14} />
+            {sharedFeedback ?? 'Dela'}
+          </button>
+
+          <button
+            type="button"
+            onClick={() => window.print()}
+            className="inline-flex h-9 items-center gap-1.5 rounded-full border border-[var(--line2)] bg-[var(--surface)] px-3.5 text-[13px] font-semibold text-[var(--ink)] transition-colors hover:bg-[var(--surface2)]"
+          >
+            <Printer size={14} />
+            Skriv ut
+          </button>
         </div>
+
+        {collectionsOpen && (
+          <div className="linne-shadow mt-2.5 rounded-2xl bg-[var(--surface)] p-3.5 print:hidden">
+            <div className="text-[12px] font-bold text-[var(--muted)]">
+              Lägg receptet i samlingar
+            </div>
+
+            {collections.length > 0 && (
+              <div className="mt-2 flex flex-wrap gap-1.5">
+                {collections.map((col) => {
+                  const included = col.recipeIds.includes(recipe.id);
+                  return (
+                    <button
+                      key={col.id}
+                      type="button"
+                      onClick={() => {
+                        setStateError(null);
+                        void toggleRecipeInCollection(col.id, recipe.id).catch(
+                          (err) =>
+                            setStateError(
+                              err instanceof Error
+                                ? err.message
+                                : 'Kunde inte uppdatera samlingen.'
+                            )
+                        );
+                      }}
+                      className={`inline-flex h-8 items-center gap-1 rounded-full border px-3 text-[12px] font-semibold transition-colors ${
+                        included
+                          ? 'border-[var(--herb)] bg-[var(--herb-soft)] text-[var(--herb-text)]'
+                          : 'border-[var(--line2)] bg-[var(--bg)] text-[var(--ink)] hover:bg-[var(--surface2)]'
+                      }`}
+                    >
+                      {included && <Check size={12} strokeWidth={3} />}
+                      {col.name}
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+
+            <form
+              onSubmit={(e) => {
+                e.preventDefault();
+                const name = newCollectionName.trim();
+                if (!name) return;
+                setCreatingCollection(true);
+                setStateError(null);
+                void createCollection(name)
+                  .then(async (col) => {
+                    setNewCollectionName('');
+                    await toggleRecipeInCollection(col.id, recipe.id);
+                  })
+                  .catch((err) =>
+                    setStateError(
+                      err instanceof Error
+                        ? err.message
+                        : 'Kunde inte skapa samlingen.'
+                    )
+                  )
+                  .finally(() => setCreatingCollection(false));
+              }}
+              className="mt-2.5 flex gap-2"
+            >
+              <input
+                type="text"
+                value={newCollectionName}
+                onChange={(e) => setNewCollectionName(e.target.value)}
+                placeholder="Ny samling (t.ex. Helgmiddag, Grill)..."
+                className="h-9 min-w-0 flex-1 rounded-xl border border-[var(--line2)] bg-[var(--bg)] px-3 text-[13px] text-[var(--ink)] outline-none placeholder:text-[var(--muted)]"
+              />
+              <button
+                type="submit"
+                disabled={creatingCollection || !newCollectionName.trim()}
+                className="h-9 shrink-0 rounded-xl bg-[var(--ink)] px-3.5 text-[13px] font-semibold text-[var(--bg)] disabled:opacity-50"
+              >
+                Skapa
+              </button>
+            </form>
+          </div>
+        )}
 
         {weekPickerOpen && (
           <div className="linne-shadow mt-2.5 rounded-2xl bg-[var(--surface)] p-3">
@@ -523,7 +701,7 @@ export function RecipeDetailPage() {
               )}
             </div>
 
-            <div className="relative flex h-11 items-center gap-1.5 rounded-full bg-[var(--surface2)] px-3.5 text-[15px] font-bold text-[var(--ink)]">
+            <div className="relative flex h-11 items-center gap-1.5 rounded-full bg-[var(--surface2)] px-3.5 text-[15px] font-bold text-[var(--ink)] print:hidden">
               <span>{targetServings} port</span>
               <ChevronDown size={16} />
               <select
@@ -539,9 +717,12 @@ export function RecipeDetailPage() {
                 ))}
               </select>
             </div>
+            <span className="hidden text-[14px] font-bold text-[var(--ink)] print:inline">
+              {targetServings} {targetServings === 1 ? 'portion' : 'portioner'}
+            </span>
           </div>
 
-          <div className="mt-3.5 grid grid-cols-2 gap-1 rounded-[20px] bg-[var(--surface2)] p-1">
+          <div className="mt-3.5 grid grid-cols-2 gap-1 rounded-[20px] bg-[var(--surface2)] p-1 print:hidden">
             {(['metric', 'us'] as const).map((sys) => {
               const active = unitSystem === sys;
               return (
@@ -635,7 +816,7 @@ export function RecipeDetailPage() {
           )}
         </section>
 
-        <div className="mt-3.5">
+        <div className="mt-3.5 print:hidden">
           {addedToListCount !== null ? (
             <div className="flex items-center justify-between gap-3 rounded-full bg-[var(--herb-soft)] px-5 py-3 text-[15px] font-semibold text-[var(--herb-text)]">
               <span className="inline-flex items-center gap-2">
@@ -715,7 +896,7 @@ export function RecipeDetailPage() {
           </section>
         )}
 
-        <section className="linne-shadow mt-7 rounded-[22px] bg-[var(--surface)] p-5">
+        <section className="linne-shadow mt-7 rounded-[22px] bg-[var(--surface)] p-5 print:hidden">
           <div className="flex items-start justify-between gap-3">
             <div>
               <h2 className="font-serif-editorial text-[24px] leading-tight font-medium text-[var(--ink)]">
@@ -937,23 +1118,68 @@ export function RecipeDetailPage() {
 
           {meta.cookLogs.length > 0 && (
             <div className="mt-3 border-t border-[var(--line)] pt-3">
-              <div className="text-[13px] font-bold text-[var(--muted)]">
-                Senast lagad
-              </div>
-              <div className="mt-1.5 space-y-1">
-                {meta.cookLogs.slice(0, 3).map((entry) => {
-                  const who = getFamilyMemberByEmail(entry.cooked_by_email);
-                  return (
-                    <div
-                      key={entry.id}
-                      className="flex items-center justify-between text-[13px] text-[var(--muted)]"
-                    >
-                      <span>{who?.name ?? entry.cooked_by_email}</span>
-                      <span>{formatRelativeCookedDate(entry.cooked_at)}</span>
-                    </div>
-                  );
-                })}
-              </div>
+              <button
+                type="button"
+                onClick={() => setHistoryExpanded((prev) => !prev)}
+                className="flex w-full items-center justify-between text-[13px] font-bold text-[var(--muted)] hover:text-[var(--ink)]"
+              >
+                <span>
+                  Matlagningshistorik ({meta.cookLogs.length}{' '}
+                  {meta.cookLogs.length === 1 ? 'gång' : 'gånger'})
+                </span>
+                <span className="inline-flex items-center gap-1 text-[12px] font-semibold">
+                  {historyExpanded ? 'Dölj historik' : 'Visa historik'}
+                  <ChevronDown
+                    size={15}
+                    className={`transition-transform ${historyExpanded ? 'rotate-180' : ''}`}
+                  />
+                </span>
+              </button>
+
+              {historyExpanded && (
+                <div className="mt-2 space-y-1.5">
+                  {meta.cookLogs.map((entry) => {
+                    const who = getFamilyMemberByEmail(entry.cooked_by_email);
+                    return (
+                      <div
+                        key={entry.id}
+                        className="flex items-center justify-between gap-2 rounded-xl bg-[var(--bg)] px-3 py-1.5 text-[13px]"
+                      >
+                        <div className="min-w-0 flex-1 text-[var(--ink)]">
+                          <span className="font-semibold">
+                            {formatCookLogDateSv(entry.cooked_at)}
+                          </span>
+                          <span className="text-[var(--muted)]">
+                            {' '}
+                            · {who?.name ?? entry.cooked_by_email}
+                          </span>
+                        </div>
+                        <button
+                          type="button"
+                          disabled={deletingLogId === entry.id}
+                          aria-label={`Ta bort loggning från ${formatCookLogDateSv(entry.cooked_at)}`}
+                          onClick={() => {
+                            setDeletingLogId(entry.id);
+                            setStateError(null);
+                            void removeCookLog(entry.id)
+                              .catch((err) =>
+                                setStateError(
+                                  err instanceof Error
+                                    ? err.message
+                                    : 'Kunde inte ta bort loggningen.'
+                                )
+                              )
+                              .finally(() => setDeletingLogId(null));
+                          }}
+                          className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-[var(--muted)] hover:bg-[var(--surface2)] hover:text-[var(--danger)] disabled:opacity-40"
+                        >
+                          <X size={14} />
+                        </button>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
             </div>
           )}
 
@@ -995,7 +1221,7 @@ export function RecipeDetailPage() {
           </div>
         </section>
 
-        <div className="mt-7 flex flex-col gap-2.5">
+        <div className="mt-7 flex flex-col gap-2.5 print:hidden">
           <Link
             to={`/recept/${recipe.id}/redigera`}
             className="flex h-12 w-full items-center justify-center gap-2 rounded-full border border-[var(--line2)] bg-[var(--surface)] text-[15px] font-semibold text-[var(--ink)] transition-colors hover:bg-[var(--surface2)]"

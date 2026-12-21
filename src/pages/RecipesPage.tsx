@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import {
+  Bookmark,
   Check,
   ChevronDown,
   Clock,
@@ -12,6 +13,7 @@ import {
 } from 'lucide-react';
 import { FAMILY_NAME, RECIPE_CATEGORIES, type RecipeCategory } from '@/config/family';
 import { useAuth } from '@/hooks/useAuth';
+import { useCollections } from '@/hooks/useCollections';
 import { useRecipes } from '@/hooks/useRecipes';
 import {
   EMPTY_RECIPE_META,
@@ -51,9 +53,11 @@ function getInitials(title: string): string {
 export function RecipesPage() {
   const { member } = useAuth();
   const { recipes, metaMap, loading, error } = useRecipes();
+  const { collections } = useCollections();
 
   const [query, setQuery] = useState('');
   const [selectedCategory, setSelectedCategory] = useState<'Alla' | RecipeCategory>('Alla');
+  const [selectedCollectionId, setSelectedCollectionId] = useState<string | null>(null);
   const [sortBy, setSortBy] = useState<RecipeSortOption>('newest');
   const [filterOpen, setFilterOpen] = useState(false);
   const [triedFilter, setTriedFilter] = useState<TriedFilterOption>('all');
@@ -73,33 +77,39 @@ export function RecipesPage() {
   const activeFilterCount =
     (triedFilter !== 'all' ? 1 : 0) +
     (minRating !== null ? 1 : 0) +
+    (selectedCollectionId !== null ? 1 : 0) +
     selectedTags.length;
 
-  const filtered = useMemo(
-    () =>
-      filterAndSortRecipes({
-        recipes,
-        metaMap,
-        currentUserEmail: member?.email ?? null,
-        query,
-        category: selectedCategory,
-        triedFilter,
-        minRating,
-        selectedTags,
-        sortBy,
-      }),
-    [
+  const filtered = useMemo(() => {
+    const base = filterAndSortRecipes({
       recipes,
       metaMap,
-      member?.email,
+      currentUserEmail: member?.email ?? null,
       query,
-      selectedCategory,
+      category: selectedCategory,
       triedFilter,
       minRating,
       selectedTags,
       sortBy,
-    ]
-  );
+    });
+    if (!selectedCollectionId) return base;
+    const col = collections.find((c) => c.id === selectedCollectionId);
+    if (!col) return base;
+    const idSet = new Set(col.recipeIds);
+    return base.filter((r) => idSet.has(r.id));
+  }, [
+    recipes,
+    metaMap,
+    member?.email,
+    query,
+    selectedCategory,
+    selectedCollectionId,
+    collections,
+    triedFilter,
+    minRating,
+    selectedTags,
+    sortBy,
+  ]);
 
   const toggleTag = (tag: string) => {
     setSelectedTags((prev) =>
@@ -110,6 +120,7 @@ export function RecipesPage() {
   const clearAllFilters = () => {
     setQuery('');
     setSelectedCategory('Alla');
+    setSelectedCollectionId(null);
     setTriedFilter('all');
     setMinRating(null);
     setSelectedTags([]);
@@ -286,6 +297,34 @@ export function RecipesPage() {
           );
         })}
       </div>
+
+      {collections.length > 0 && (
+        <div className="mt-2.5 flex flex-wrap items-center gap-2 px-5">
+          {collections.map((col) => {
+            const active = selectedCollectionId === col.id;
+            return (
+              <button
+                key={col.id}
+                type="button"
+                onClick={() =>
+                  setSelectedCollectionId(active ? null : col.id)
+                }
+                className={`inline-flex h-8 items-center gap-1.5 rounded-full border px-3 text-[13px] font-semibold transition-colors ${
+                  active
+                    ? 'border-[var(--acc)] bg-[var(--acc)] text-[var(--acc-ink)]'
+                    : 'border-[var(--line2)] bg-[var(--surface)] text-[var(--ink)] hover:bg-[var(--surface2)]'
+                }`}
+              >
+                <Bookmark size={13} className={active ? 'fill-current' : ''} />
+                <span>{col.name}</span>
+                <span className="text-[11px] opacity-75">
+                  {col.recipeIds.length}
+                </span>
+              </button>
+            );
+          })}
+        </div>
+      )}
 
       <div className="mt-3.5 flex flex-wrap items-center justify-between gap-2 px-5">
         <span className="text-[14px] text-[var(--muted)]">

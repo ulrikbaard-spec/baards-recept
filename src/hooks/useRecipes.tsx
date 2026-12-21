@@ -15,6 +15,7 @@ import {
   updateRecipe,
 } from '@/services/recipes';
 import {
+  deleteCookLogEntry,
   fetchAllRecipeState,
   logCookedToday,
   upsertUserRecipeState,
@@ -41,6 +42,7 @@ interface RecipesContextValue {
   setRecipeTried: (recipeId: string, tried: boolean) => Promise<void>;
   setRecipePersonalNote: (recipeId: string, note: string) => Promise<void>;
   markCookedToday: (recipeId: string, cookedAtIso?: string) => Promise<void>;
+  removeCookLog: (logId: string) => Promise<void>;
   refresh: () => Promise<void>;
 }
 
@@ -194,6 +196,20 @@ export function RecipesProvider({ children }: { children: React.ReactNode }) {
     [applyUserStateUpdate, member?.email]
   );
 
+  const removeCookLog = useCallback(
+    async (logId: string) => {
+      const previous = cookLogs;
+      setCookLogs((prev) => prev.filter((l) => l.id !== logId));
+      try {
+        await deleteCookLogEntry(logId);
+      } catch (err) {
+        setCookLogs(previous);
+        throw err;
+      }
+    },
+    [cookLogs]
+  );
+
   return (
     <RecipesContext.Provider
       value={{
@@ -210,6 +226,7 @@ export function RecipesProvider({ children }: { children: React.ReactNode }) {
         setRecipeTried,
         setRecipePersonalNote,
         markCookedToday,
+        removeCookLog,
         refresh,
       }}
     >

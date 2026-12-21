@@ -7,11 +7,11 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const { uncheckedCount } = useShoppingList();
   return (
     <div className="min-h-screen bg-[var(--bg)] text-[var(--ink)]">
-      <main className="mx-auto w-full max-w-2xl pb-32">{children}</main>
+      <main className="mx-auto w-full max-w-2xl pb-32 print:max-w-none print:pb-0">{children}</main>
 
       <nav
         aria-label="Huvudnavigation"
-        className="fixed bottom-5 left-1/2 z-20 grid h-[68px] w-[calc(100%-28px)] max-w-[640px] -translate-x-1/2 grid-cols-5 items-center rounded-[24px] bg-[var(--nav)] px-1.5 shadow-[0_10px_30px_rgba(0,0,0,0.22)] sm:px-2"
+        className="fixed bottom-5 left-1/2 z-20 grid h-[68px] w-[calc(100%-28px)] max-w-[640px] -translate-x-1/2 grid-cols-5 items-center rounded-[24px] bg-[var(--nav)] px-1.5 shadow-[0_10px_30px_rgba(0,0,0,0.22)] sm:px-2 print:hidden"
       >
         <NavLink
           to="/"

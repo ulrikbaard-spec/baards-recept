@@ -132,3 +132,25 @@
     animation: none;
   }
 }
+
+@media print {
+  @page {
+    margin: 14mm;
+  }
+
+  html,
+  body {
+    background: #ffffff !important;
+    color: #111111 !important;
+  }
+
+  .linne-shadow {
+    box-shadow: none !important;
+    border: 1px solid #dddddd !important;
+  }
+
+  section,
+  article > div {
+    break-inside: avoid;
+  }
+}

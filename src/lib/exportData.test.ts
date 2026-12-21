@@ -1,6 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import { SEED_RECIPES } from '@/data/seedRecipes';
-import { buildExportFilename, buildFamilyExportPayload } from './exportData';
+import {
+  buildExportFilename,
+  buildFamilyExportPayload,
+  parseFamilyBackupJson,
+} from './exportData';
 
 describe('exportData', () => {
   it('skapar korrekt filnamn med datum', () => {
@@ -40,5 +44,33 @@ describe('exportData', () => {
       totalCookedEvents: 1,
     });
     expect(payload.exportedBy).toBe('ulrik@baard.se');
+  });
+
+  it('tolkar JSON-backup, upptäcker dubbletter och avvisar ogiltig JSON', () => {
+    const backup = JSON.stringify({
+      app: 'Baards recept',
+      version: '1.0',
+      recipes: [
+        SEED_RECIPES[0],
+        {
+          title: 'Helt nytt recept',
+          category: 'Huvudrätt',
+          servings: 4,
+          ingredients: [{ quantity: '2,5', unit: 'dl', item: 'mjölk' }],
+          steps: [{ instruction: 'Blanda ihop.' }],
+        },
+        { invalid: true },
+      ],
+    });
+
+    const preview = parseFamilyBackupJson(backup, SEED_RECIPES);
+    expect(preview.totalCount).toBe(2);
+    expect(preview.duplicateTitles).toEqual([SEED_RECIPES[0].title]);
+    expect(preview.newDrafts).toHaveLength(1);
+    expect(preview.newDrafts[0].title).toBe('Helt nytt recept');
+    expect(preview.newDrafts[0].ingredients[0].quantity).toBe(2.5);
+
+    expect(() => parseFamilyBackupJson('inte-json', [])).toThrow();
+    expect(() => parseFamilyBackupJson('{}', [])).toThrow();
   });
 });

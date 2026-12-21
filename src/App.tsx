@@ -2,6 +2,7 @@ import React from 'react';
 import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom';
 import { AppShell } from '@/components/AppShell';
 import { AuthProvider, useAuth } from '@/hooks/useAuth';
+import { CollectionsProvider } from '@/hooks/useCollections';
 import { MealPlanProvider } from '@/hooks/useMealPlan';
 import { PreferencesProvider } from '@/hooks/usePreferences';
 import { RecipesProvider } from '@/hooks/useRecipes';
@@ -38,7 +39,8 @@ export function App() {
     <PreferencesProvider>
       <AuthProvider>
         <RecipesProvider>
-          <ShoppingListProvider>
+          <CollectionsProvider>
+            <ShoppingListProvider>
             <MealPlanProvider>
               <BrowserRouter basename={import.meta.env.BASE_URL}>
             <Routes>
@@ -120,6 +122,7 @@ export function App() {
           </BrowserRouter>
             </MealPlanProvider>
           </ShoppingListProvider>
+          </CollectionsProvider>
         </RecipesProvider>
       </AuthProvider>
     </PreferencesProvider>
