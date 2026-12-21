@@ -63,7 +63,9 @@ import {
 } from '@/services/translateRecipe';
 import type { RecipeIngredient } from '@/types/recipe';
 
-const SERVING_OPTIONS = [1, 2, 3, 4, 5, 6, 7, 8] as const;
+const SERVING_OPTIONS = [
+  1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20,
+] as const;
 
 function getRecipeInitials(title: string): string {
   const words = title.trim().split(/\s+/).filter(Boolean);
@@ -720,7 +722,10 @@ export function RecipeDetailPage() {
                 onChange={(e) => setTargetServings(Number(e.target.value))}
                 className="absolute inset-0 h-full w-full cursor-pointer opacity-0"
               >
-                {SERVING_OPTIONS.map((num) => (
+                {(recipe.servings > 20
+                  ? [...SERVING_OPTIONS, recipe.servings].sort((a, b) => a - b)
+                  : SERVING_OPTIONS
+                ).map((num) => (
                   <option key={num} value={num}>
                     {num} {num === 1 ? 'portion' : 'portioner'}
                   </option>

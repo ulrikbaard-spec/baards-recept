@@ -543,7 +543,7 @@ export function parseJsonLdRecipe(
 
       const yieldMatch = String(recipe.recipeYield ?? '').match(/\d+/);
       const servings = yieldMatch
-        ? Math.min(12, Math.max(1, Number(yieldMatch[0])))
+        ? Math.min(20, Math.max(1, Number(yieldMatch[0])))
         : 4;
 
       const prepMinutes = parseIsoDurationMinutes(recipe.prepTime);
@@ -636,7 +636,7 @@ export function parseRawRecipeText(
 
     const srvMatch = line.match(/^(\d{1,2})\s*(?:portioner|port|servings)\b/i);
     if (srvMatch && i <= 3) {
-      servings = Math.min(12, Math.max(1, Number(srvMatch[1])));
+      servings = Math.min(20, Math.max(1, Number(srvMatch[1])));
       continue;
     }
 

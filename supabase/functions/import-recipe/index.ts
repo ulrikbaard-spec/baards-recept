@@ -239,7 +239,7 @@ function tryExtractJsonLd(html: string, url: string) {
       if (!recipe) continue;
 
       const yieldMatch = String(recipe.recipeYield ?? '').match(/\d+/);
-      const servings = yieldMatch ? Math.min(12, Math.max(1, Number(yieldMatch[0]))) : 4;
+      const servings = yieldMatch ? Math.min(20, Math.max(1, Number(yieldMatch[0]))) : 4;
       const prep = parseIsoDurationMinutes(recipe.prepTime);
       const cook = parseIsoDurationMinutes(recipe.cookTime) ?? (prep === null ? parseIsoDurationMinutes(recipe.totalTime) : null);
 

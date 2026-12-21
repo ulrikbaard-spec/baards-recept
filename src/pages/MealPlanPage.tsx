@@ -52,7 +52,7 @@ const SUGGESTION_MODES: ReadonlyArray<{
   { value: 'untried', label: 'Oprovat' },
 ];
 
-const SERVING_CHOICES = [1, 2, 3, 4, 5, 6, 7, 8] as const;
+const SERVING_CHOICES = [2, 4, 6, 8, 10, 12] as const;
 
 function getRecipeInitials(title: string): string {
   const words = title.trim().split(/\s+/).filter(Boolean);
@@ -910,17 +910,46 @@ export function MealPlanPage() {
 
             {pickerTarget.kind === 'day' && (
               <>
-                <div className="mt-3 flex items-center justify-between gap-2 rounded-2xl bg-[var(--surface)] px-3.5 py-2.5">
-                  <span className="text-[14px] font-semibold text-[var(--ink)]">
-                    Portioner
-                  </span>
-                  <div className="flex flex-wrap gap-1">
+                <div className="mt-3 space-y-2 rounded-2xl bg-[var(--surface)] px-3.5 py-2.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-[14px] font-semibold text-[var(--ink)]">
+                      Portioner
+                    </span>
+                    <div className="inline-flex items-center gap-1 rounded-full bg-[var(--surface2)] p-0.5">
+                      <button
+                        type="button"
+                        aria-label="Minska portioner"
+                        disabled={pickerServings <= 1}
+                        onClick={() =>
+                          setPickerServings((prev) => Math.max(1, prev - 1))
+                        }
+                        className="flex h-7 w-7 items-center justify-center rounded-full text-[var(--ink)] hover:bg-[var(--surface)] disabled:opacity-35"
+                      >
+                        <Minus size={13} />
+                      </button>
+                      <span className="min-w-[2.75rem] text-center text-[13px] font-bold text-[var(--ink)]">
+                        {pickerServings} port
+                      </span>
+                      <button
+                        type="button"
+                        aria-label="Öka portioner"
+                        disabled={pickerServings >= 20}
+                        onClick={() =>
+                          setPickerServings((prev) => Math.min(20, prev + 1))
+                        }
+                        className="flex h-7 w-7 items-center justify-center rounded-full text-[var(--ink)] hover:bg-[var(--surface)] disabled:opacity-35"
+                      >
+                        <Plus size={13} />
+                      </button>
+                    </div>
+                  </div>
+                  <div className="flex flex-wrap gap-1.5">
                     {SERVING_CHOICES.map((num) => (
                       <button
                         key={num}
                         type="button"
                         onClick={() => setPickerServings(num)}
-                        className={`h-8 w-8 rounded-full text-[13px] font-bold transition-colors ${
+                        className={`h-8 min-w-9 rounded-full px-2.5 text-[13px] font-bold transition-colors ${
                           pickerServings === num
                             ? 'bg-[var(--acc)] text-[var(--acc-ink)]'
                             : 'bg-[var(--surface2)] text-[var(--ink)]'

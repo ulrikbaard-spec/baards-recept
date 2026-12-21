@@ -341,7 +341,7 @@ export function RecipeEditPage() {
       return;
     }
 
-    const servingsNum = Math.min(12, Math.max(1, Number(servingsText) || 4));
+    const servingsNum = Math.min(20, Math.max(1, Number(servingsText) || 4));
     const prepNum = prepText.trim() ? Math.max(0, Number(prepText) || 0) : null;
     const cookNum = cookText.trim() ? Math.max(0, Number(cookText) || 0) : null;
 
@@ -595,7 +595,7 @@ export function RecipeEditPage() {
               id="recipe-servings"
               type="number"
               min={1}
-              max={12}
+              max={20}
               value={servingsText}
               onChange={(e) => setServingsText(e.target.value)}
               className="h-12 w-full rounded-2xl border border-[var(--line2)] bg-[var(--surface)] px-3 text-[16px] text-[var(--ink)] outline-none"
