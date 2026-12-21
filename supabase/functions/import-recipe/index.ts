@@ -15,6 +15,7 @@ const LOCKED_CATEGORIES = [
   'Snacks',
   'Frukost',
   'Bakning',
+  'Godis',
   'Dryck',
   'Tillbehör',
 ] as const;
@@ -122,6 +123,7 @@ function parseIsoDurationMinutes(value: unknown): number | null {
 function mapCategory(raw: unknown): (typeof LOCKED_CATEGORIES)[number] {
   const text = String(raw ?? '').toLowerCase();
   if (/förrätt|starter|appetizer/.test(text)) return 'Förrätt';
+  if (/godis|julgodis|kola|knäck|fudge|tryffel|pralin|karamell|candy|toffee/.test(text)) return 'Godis';
   if (/efterrätt|dessert/.test(text)) return 'Efterrätt';
   if (/frukost|breakfast|brunch/.test(text)) return 'Frukost';
   if (/bak|kaka|tårta|bulle|bröd|cake|pastry/.test(text)) return 'Bakning';
@@ -359,7 +361,7 @@ async function callGemini(params: {
 
   const recipeSchema = `{
   "title": string,
-  "category": "Förrätt" | "Huvudrätt" | "Efterrätt" | "Snacks" | "Frukost" | "Bakning" | "Dryck" | "Tillbehör",
+  "category": "Förrätt" | "Huvudrätt" | "Efterrätt" | "Snacks" | "Frukost" | "Bakning" | "Godis" | "Dryck" | "Tillbehör",
   "tags": string[],
   "servings": number,
   "prep_minutes": number | null,

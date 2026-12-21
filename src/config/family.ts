@@ -10,6 +10,7 @@ export const RECIPE_CATEGORIES = [
   'Snacks',
   'Frukost',
   'Bakning',
+  'Godis',
   'Dryck',
   'Tillbehör',
 ] as const;

@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { SEED_RECIPES } from '@/data/seedRecipes';
 import {
   findPossibleDuplicate,
+  mapCategoryToSwedish,
   parseIngredientLine,
   parseIsoDurationMinutes,
   parseJsonLdRecipe,
@@ -278,5 +279,12 @@ describe('recipeParser', () => {
     });
     expect(draft.steps).toHaveLength(1);
     expect(draft.steps[0].instruction).toBe('Fräs allt och koka i 20 minuter.');
+  });
+
+  it('mappar godisrelaterade recept till kategorin Godis', () => {
+    expect(mapCategoryToSwedish('Godis', 'Hemgjord kola')).toBe('Godis');
+    expect(mapCategoryToSwedish('', 'Knäck med mandel')).toBe('Godis');
+    expect(mapCategoryToSwedish('Dessert', 'Chokladfudge')).toBe('Godis');
+    expect(mapCategoryToSwedish('Candy', 'Saltkaramell')).toBe('Godis');
   });
 });

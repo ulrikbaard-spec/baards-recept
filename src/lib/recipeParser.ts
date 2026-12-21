@@ -266,6 +266,9 @@ export function mapCategoryToSwedish(
 ): RecipeCategory {
   const combined = `${String(raw ?? '')} ${title}`.toLowerCase();
   if (/förrätt|starter|appetizer|snitt|skagen/.test(combined)) return 'Förrätt';
+  if (/godis|julgodis|kola|knäck|fudge|tryffel|pralin|karamell|candy|toffee/.test(combined)) {
+    return 'Godis';
+  }
   if (/efterrätt|dessert|glass|paj|pudding|tiramisu/.test(combined)) return 'Efterrätt';
   if (/frukost|breakfast|gröt|pannkak|våffl|smoothiebowl/.test(combined)) return 'Frukost';
   if (/bak|kaka|tårta|bulle|bröd|kladdkaka|sockerkaka|cake|pastry|bread/.test(combined)) {
