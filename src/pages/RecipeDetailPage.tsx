@@ -6,6 +6,7 @@ import {
   Calendar,
   CalendarPlus,
   Check,
+  ChefHat,
   ChevronDown,
   Clock,
   Heart,
@@ -20,6 +21,7 @@ import {
   Trash2,
   X,
 } from 'lucide-react';
+import { CookModeOverlay } from '@/components/CookModeOverlay';
 import {
   ALLOWED_MEMBERS,
   FAMILY_NAME,
@@ -128,6 +130,7 @@ export function RecipeDetailPage() {
   const [sharedFeedback, setSharedFeedback] = useState<string | null>(null);
   const [historyExpanded, setHistoryExpanded] = useState(false);
   const [deletingLogId, setDeletingLogId] = useState<string | null>(null);
+  const [cookModeOpen, setCookModeOpen] = useState(false);
 
   const recipeCollections = id ? getCollectionsForRecipe(id) : [];
 
@@ -858,9 +861,22 @@ export function RecipeDetailPage() {
         </div>
 
         <section className="mt-7">
-          <h2 className="font-serif-editorial text-[25px] font-medium text-[var(--ink)]">
-            Gör så här
-          </h2>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h2 className="font-serif-editorial text-[25px] font-medium text-[var(--ink)]">
+              Gör så här
+            </h2>
+
+            {activeSteps.length > 0 && (
+              <button
+                type="button"
+                onClick={() => setCookModeOpen(true)}
+                className="inline-flex h-10 items-center gap-1.5 rounded-full bg-[var(--ink)] px-4 text-[14px] font-semibold text-[var(--bg)] transition-opacity hover:opacity-90 print:hidden"
+              >
+                <ChefHat size={16} />
+                Starta köksläge
+              </button>
+            )}
+          </div>
 
           <div className="mt-2">
             {activeSteps.map((step) => (
@@ -1265,6 +1281,27 @@ export function RecipeDetailPage() {
           )}
         </div>
       </div>
+
+      {cookModeOpen && (
+        <CookModeOverlay
+          title={displayTitle}
+          steps={activeSteps}
+          renderedGroups={renderedGroups}
+          checkedIds={checkedIds}
+          onToggleIngredient={toggleIngredient}
+          servings={targetServings}
+          unitSystem={unitSystem}
+          onClose={() => setCookModeOpen(false)}
+          onMarkCookedToday={async () => {
+            await markCookedToday(
+              recipe.id,
+              buildCookedAtIsoFromDate(getLocalDateInputValue(0))
+            );
+            setCookedFeedback('Loggad idag!');
+            setTimeout(() => setCookedFeedback(null), 2500);
+          }}
+        />
+      )}
     </article>
   );
 }
