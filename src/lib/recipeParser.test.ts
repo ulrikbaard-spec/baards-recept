@@ -188,4 +188,95 @@ describe('recipeParser', () => {
     expect(findPossibleDuplicate('Kladdkaka', SEED_RECIPES)?.id).toBe('kladdkaka');
     expect(findPossibleDuplicate('Köttbullar med mos', SEED_RECIPES)).toBeUndefined();
   });
+
+  it('hanterar ihopskrivna mått, ca/cirka och fler svenska enheter utan att förstöra vanliga ord', () => {
+    expect(parseIngredientLine('2dl matlagningsgrädde')).toMatchObject({
+      quantity: 2,
+      unit: 'dl',
+      item: 'matlagningsgrädde',
+    });
+
+    expect(parseIngredientLine('500g kycklingfilé')).toMatchObject({
+      quantity: 500,
+      unit: 'g',
+      item: 'kycklingfilé',
+    });
+
+    expect(parseIngredientLine('2 glas vatten')).toMatchObject({
+      quantity: 2,
+      unit: null,
+      item: 'glas vatten',
+    });
+
+    expect(parseIngredientLine('ca 10 dl grönsaksbuljong')).toMatchObject({
+      quantity: 10,
+      unit: 'dl',
+      item: 'grönsaksbuljong',
+    });
+
+    expect(parseIngredientLine('1 förpackning krossade tomater (ca 400 g)')).toMatchObject({
+      quantity: 1,
+      unit: 'förp',
+      item: 'krossade tomater',
+      note: 'ca 400 g',
+    });
+
+    expect(parseIngredientLine('2 matskedar olivolja')).toMatchObject({
+      quantity: 2,
+      unit: 'msk',
+      item: 'olivolja',
+    });
+  });
+
+  it('slår ihop brutna två-rads-ingredienser och ignorerar skräprader', () => {
+    const messyText = `
+      Hem
+      Krämig potatis- och purjolökssoppa
+      Antal portioner
+      4 portioner
+      Ingredienser:
+      600 g potatis
+      1 msk
+      olja
+      3 dl
+      vispgrädde
+      ca 10 dl
+      grönsaksbuljong
+      1 förpackning frysta ärter (med extra lång parentesbeskrivning som passerar 90 tecken totalt utan att bryta listan)
+      1 tsk torkad timjan
+      Så här gör du:
+      1. Fräs allt och koka i 20 minuter.
+    `;
+
+    const draft = parseRawRecipeText(messyText);
+    expect(draft.title).toBe('Krämig potatis- och purjolökssoppa');
+    expect(draft.servings).toBe(4);
+    expect(draft.ingredients).toHaveLength(6);
+    expect(draft.ingredients[1]).toMatchObject({
+      quantity: 1,
+      unit: 'msk',
+      item: 'olja',
+    });
+    expect(draft.ingredients[2]).toMatchObject({
+      quantity: 3,
+      unit: 'dl',
+      item: 'vispgrädde',
+    });
+    expect(draft.ingredients[3]).toMatchObject({
+      quantity: 10,
+      unit: 'dl',
+      item: 'grönsaksbuljong',
+    });
+    expect(draft.ingredients[4]).toMatchObject({
+      quantity: 1,
+      unit: 'förp',
+    });
+    expect(draft.ingredients[5]).toMatchObject({
+      quantity: 1,
+      unit: 'tsk',
+      item: 'torkad timjan',
+    });
+    expect(draft.steps).toHaveLength(1);
+    expect(draft.steps[0].instruction).toBe('Fräs allt och koka i 20 minuter.');
+  });
 });

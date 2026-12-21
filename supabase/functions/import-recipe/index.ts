@@ -244,6 +244,60 @@ function tryExtractJsonLd(html: string, url: string) {
   return null;
 }
 
+const RETRYABLE_GEMINI_STATUSES = new Set([429, 500, 502, 503, 504]);
+
+function cleanGeminiJson(raw: string): string {
+  return raw
+    .trim()
+    .replace(/^```(?:json)?\s*/i, '')
+    .replace(/\s*```$/i, '')
+    .trim();
+}
+
+async function fetchGeminiWithRetry(
+  endpoint: string,
+  payload: unknown,
+  maxAttempts = 3
+): Promise<Response> {
+  const backoffs = [800, 1800];
+  let lastError: unknown;
+
+  for (let attempt = 1; attempt <= maxAttempts; attempt += 1) {
+    try {
+      const res = await fetch(endpoint, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload),
+        signal: AbortSignal.timeout(20000),
+      });
+
+      if (res.ok) {
+        return res;
+      }
+
+      if (RETRYABLE_GEMINI_STATUSES.has(res.status) && attempt < maxAttempts) {
+        await res.text().catch(() => '');
+        const delayMs = backoffs[attempt - 1] ?? 1800;
+        await new Promise((resolve) => setTimeout(resolve, delayMs));
+        continue;
+      }
+
+      return res;
+    } catch (err) {
+      lastError = err;
+      if (attempt < maxAttempts) {
+        const delayMs = backoffs[attempt - 1] ?? 1800;
+        await new Promise((resolve) => setTimeout(resolve, delayMs));
+        continue;
+      }
+    }
+  }
+
+  throw lastError instanceof Error
+    ? lastError
+    : new Error('Kunde inte nå Gemini efter flera försök.');
+}
+
 async function callGemini(params: {
   sourceType: SourceType;
   text?: string;
@@ -291,7 +345,12 @@ Extrahera receptet och returnera ENBART giltig JSON med exakt denna struktur:
   ],
   "estimated_fields": string[]
 }
-Om receptet är på engelska, behåll språket eller översätt bara enheter tydligt. Hitta aldrig på ingredienser som inte finns i underlaget.`;
+Viktiga regler:
+- "quantity" och "quantity_max" måste ALLTID vara JSON-tal (t.ex. 0.5 för ½ eller 1/2, 2.5 för 2,5) eller null — aldrig textsträngar.
+- Om mängd/mått och råvara står på separata rader i underlaget (t.ex. "1 msk" på en rad och "olja" på nästa, eller "ca 10 dl" följt av "grönsaksbuljong"), slå ihop dem till EN ingrediens.
+- Tolka ihopskrivna mått korrekt (t.ex. "2dl matlagningsgrädde" -> quantity: 2, unit: "dl", item: "matlagningsgrädde").
+- Ta med ALLA ingredienser och ALLA steg i receptet. Ignorera meny- och webbtext som "Hem", "Recept", "Antal portioner", "Skriv ut" eller "Spara recept".
+- Om receptet är på engelska, behåll språket eller översätt bara enheter tydligt. Hitta aldrig på ingredienser som inte finns i underlaget.`;
 
   const parts: Array<Record<string, unknown>> = [{ text: systemPrompt }];
   if (params.text) {
@@ -307,16 +366,12 @@ Om receptet är på engelska, behåll språket eller översätt bara enheter tyd
   }
 
   const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${apiKey}`;
-  const res = await fetch(endpoint, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({
-      contents: [{ role: 'user', parts }],
-      generationConfig: {
-        responseMimeType: 'application/json',
-        temperature: 0.2,
-      },
-    }),
+  const res = await fetchGeminiWithRetry(endpoint, {
+    contents: [{ role: 'user', parts }],
+    generationConfig: {
+      responseMimeType: 'application/json',
+      temperature: 0.2,
+    },
   });
 
   if (!res.ok) {
@@ -330,7 +385,7 @@ Om receptet är på engelska, behåll språket eller översätt bara enheter tyd
     throw new Error('Kunde inte tolka något recept från underlaget.');
   }
 
-  const recipe = JSON.parse(rawJson);
+  const recipe = JSON.parse(cleanGeminiJson(rawJson));
   const usage = data?.usageMetadata ?? {};
   const promptTokens = Number(usage.promptTokenCount ?? 0);
   const outputTokens = Number(usage.candidatesTokenCount ?? 0);

@@ -5,6 +5,7 @@ import {
   parseJsonLdRecipe,
   parseRawRecipeText,
 } from '@/lib/recipeParser';
+import { parseQuantityInput } from '@/lib/scaling';
 import { isSupabaseConfigured, supabase } from '@/services/supabase';
 import type { RecipeDraft } from '@/types/recipe';
 
@@ -15,6 +16,8 @@ export interface ImportResultMeta {
   sourceLabel: string;
   message: string;
   estimatedFields: string[];
+  aiFallbackReason?: string;
+  rawText?: string;
 }
 
 export interface ImportResult {
@@ -24,11 +27,21 @@ export interface ImportResult {
 
 interface EdgeRecipeIngredient {
   group_name?: string | null;
-  quantity?: number | null;
-  quantity_max?: number | null;
+  quantity?: number | string | null;
+  quantity_max?: number | string | null;
   unit?: string | null;
   item?: string;
   note?: string | null;
+}
+
+function coerceIngredientQuantity(val: unknown): number | null {
+  if (typeof val === 'number') {
+    return Number.isFinite(val) && val > 0 ? val : null;
+  }
+  if (typeof val === 'string') {
+    return parseQuantityInput(val).quantity;
+  }
+  return null;
 }
 
 interface EdgeRecipeStep {
@@ -68,8 +81,8 @@ function mapEdgeResponseToDraft(payload: EdgeImportResponse): RecipeDraft {
         .filter((ing) => Boolean(ing.item?.trim()))
         .map((ing, idx) => ({
           group_name: ing.group_name ?? null,
-          quantity: typeof ing.quantity === 'number' ? ing.quantity : null,
-          quantity_max: typeof ing.quantity_max === 'number' ? ing.quantity_max : null,
+          quantity: coerceIngredientQuantity(ing.quantity),
+          quantity_max: coerceIngredientQuantity(ing.quantity_max),
           unit: ing.unit ?? null,
           item: (ing.item ?? '').trim(),
           note: ing.note ?? null,
@@ -221,11 +234,16 @@ export async function importFromUrl(rawUrl: string): Promise<ImportResult> {
   };
 }
 
-export async function importFromText(rawText: string): Promise<ImportResult> {
+export async function importFromText(
+  rawText: string,
+  options?: { forceAi?: boolean }
+): Promise<ImportResult> {
   const trimmed = rawText.trim();
   if (trimmed.length < 15) {
     throw new Error('Klistra in lite mer recepttext (titel, ingredienser och steg).');
   }
+
+  let aiFallbackReason: string | undefined;
 
   if (isSupabaseConfigured && supabase) {
     try {
@@ -241,9 +259,19 @@ export async function importFromText(rawText: string): Promise<ImportResult> {
           estimatedFields: res.recipe.estimated_fields ?? [],
         },
       };
-    } catch {
-      // Fall tillbaka på den lokala texttolkaren om Edge Function inte är deployad än
+    } catch (err) {
+      if (options?.forceAi) {
+        throw err instanceof Error
+          ? err
+          : new Error('AI-tolkningen misslyckades. Försök igen om en stund.');
+      }
+      aiFallbackReason =
+        err instanceof Error && err.message.trim()
+          ? err.message.trim().slice(0, 180)
+          : 'AI-tjänsten svarade inte just nu.';
     }
+  } else if (options?.forceAi) {
+    throw new Error('AI-tolkning kräver att Supabase är kopplat.');
   }
 
   const draft = parseRawRecipeText(trimmed);
@@ -252,9 +280,12 @@ export async function importFromText(rawText: string): Promise<ImportResult> {
     meta: {
       method: 'local-text',
       sourceLabel: 'Inklistrad text',
-      message:
-        'Tolkat lokalt från din text — kontrollera kategori, mängder och steg innan du sparar.',
+      message: aiFallbackReason
+        ? 'AI svarade inte just nu, så texten tolkades lokalt. Dubbelkolla mängder och mått — eller tryck "Försök igen med AI".'
+        : 'Tolkat lokalt från din text — kontrollera kategori, mängder och steg innan du sparar.',
       estimatedFields: ['category'],
+      aiFallbackReason,
+      rawText: trimmed,
     },
   };
 }

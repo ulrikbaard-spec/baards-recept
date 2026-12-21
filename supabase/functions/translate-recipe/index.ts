@@ -20,6 +20,60 @@ function jsonResponse(payload: unknown, status = 200): Response {
   });
 }
 
+const RETRYABLE_GEMINI_STATUSES = new Set([429, 500, 502, 503, 504]);
+
+function cleanGeminiJson(raw: string): string {
+  return raw
+    .trim()
+    .replace(/^```(?:json)?\s*/i, '')
+    .replace(/\s*```$/i, '')
+    .trim();
+}
+
+async function fetchGeminiWithRetry(
+  endpoint: string,
+  payload: unknown,
+  maxAttempts = 3
+): Promise<Response> {
+  const backoffs = [800, 1800];
+  let lastError: unknown;
+
+  for (let attempt = 1; attempt <= maxAttempts; attempt += 1) {
+    try {
+      const res = await fetch(endpoint, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload),
+        signal: AbortSignal.timeout(20000),
+      });
+
+      if (res.ok) {
+        return res;
+      }
+
+      if (RETRYABLE_GEMINI_STATUSES.has(res.status) && attempt < maxAttempts) {
+        await res.text().catch(() => '');
+        const delayMs = backoffs[attempt - 1] ?? 1800;
+        await new Promise((resolve) => setTimeout(resolve, delayMs));
+        continue;
+      }
+
+      return res;
+    } catch (err) {
+      lastError = err;
+      if (attempt < maxAttempts) {
+        const delayMs = backoffs[attempt - 1] ?? 1800;
+        await new Promise((resolve) => setTimeout(resolve, delayMs));
+        continue;
+      }
+    }
+  }
+
+  throw lastError instanceof Error
+    ? lastError
+    : new Error('Kunde inte nå Gemini efter flera försök.');
+}
+
 Deno.serve(async (req) => {
   if (req.method === 'OPTIONS') {
     return new Response('ok', { headers: corsHeaders });
@@ -145,24 +199,20 @@ Returnera ENBART giltig JSON med exakt denna struktur:
 }`;
 
     const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${apiKey}`;
-    const gemRes = await fetch(endpoint, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        contents: [
-          {
-            role: 'user',
-            parts: [
-              { text: systemPrompt },
-              { text: JSON.stringify(promptPayload) },
-            ],
-          },
-        ],
-        generationConfig: {
-          responseMimeType: 'application/json',
-          temperature: 0.2,
+    const gemRes = await fetchGeminiWithRetry(endpoint, {
+      contents: [
+        {
+          role: 'user',
+          parts: [
+            { text: systemPrompt },
+            { text: JSON.stringify(promptPayload) },
+          ],
         },
-      }),
+      ],
+      generationConfig: {
+        responseMimeType: 'application/json',
+        temperature: 0.2,
+      },
     });
 
     if (!gemRes.ok) {
@@ -179,7 +229,7 @@ Returnera ENBART giltig JSON med exakt denna struktur:
       return jsonResponse({ error: 'Kunde inte tolka översättningen från AI.' }, 400);
     }
 
-    const translated = JSON.parse(rawJson) as {
+    const translated = JSON.parse(cleanGeminiJson(rawJson)) as {
       title: string;
       notes: string | null;
       ingredients: Array<{ id: string; group_name: string | null; item: string; note: string | null }>;

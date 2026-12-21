@@ -4,16 +4,28 @@ import type { Recipe, RecipeDraft } from '@/types/recipe';
 
 const KNOWN_UNITS = new Set([
   'dl',
+  'deciliter',
   'msk',
+  'matsked',
+  'matskedar',
   'tsk',
+  'tesked',
+  'teskedar',
   'krm',
+  'kryddmått',
   'ml',
+  'milliliter',
   'cl',
+  'centiliter',
   'l',
+  'liter',
   'g',
   'gram',
   'hg',
+  'hekto',
+  'hektogram',
   'kg',
+  'kilogram',
   'st',
   'styck',
   'stycken',
@@ -24,12 +36,32 @@ const KNOWN_UNITS = new Set([
   'burk',
   'burkar',
   'förp',
+  'förpackning',
+  'förpackningar',
   'paket',
   'pkt',
   'skiva',
   'skivor',
   'nypa',
   'nypor',
+  'kruka',
+  'krukor',
+  'näve',
+  'nävar',
+  'stjälk',
+  'stjälkar',
+  'kvist',
+  'kvistar',
+  'bit',
+  'bitar',
+  'ask',
+  'askar',
+  'påse',
+  'påsar',
+  'flaska',
+  'flaskor',
+  'tub',
+  'tuber',
   'cup',
   'cups',
   'tbsp',
@@ -39,6 +71,140 @@ const KNOWN_UNITS = new Set([
   'lbs',
   'fl oz',
 ]);
+
+const UNIT_NORMALIZATION_MAP: Record<string, string> = {
+  förpackning: 'förp',
+  förpackningar: 'förp',
+  matsked: 'msk',
+  matskedar: 'msk',
+  tesked: 'tsk',
+  teskedar: 'tsk',
+  kryddmått: 'krm',
+  deciliter: 'dl',
+  centiliter: 'cl',
+  milliliter: 'ml',
+  liter: 'l',
+  gram: 'g',
+  kilogram: 'kg',
+  hekto: 'hg',
+  hektogram: 'hg',
+  styck: 'st',
+  stycken: 'st',
+};
+
+const SINGLE_WORD_UNITS_SORTED = [...KNOWN_UNITS]
+  .filter((u) => !u.includes(' '))
+  .sort((a, b) => b.length - a.length);
+
+const GLUED_QTY_UNIT_REGEX = new RegExp(
+  `^(\\d+(?:[.,]\\d+)?(?:\\s*[¼½¾⅓⅔]|\\s+\\d+\\/\\d+|\\/\\d+)?(?:\\s*[–-]\\s*\\d+(?:[.,]\\d+)?(?:\\s*[¼½¾⅓⅔]|\\s+\\d+\\/\\d+|\\/\\d+)?)?|[¼½¾⅓⅔](?:\\s*[–-]\\s*[¼½¾⅓⅔])?)(${SINGLE_WORD_UNITS_SORTED.join('|')})(?=\\s|$)(.*)$`,
+  'i'
+);
+
+const QTY_PATTERN_SOURCE =
+  '(\\d+(?:[.,]\\d+)?(?:\\s*[¼½¾⅓⅔]|\\s+\\d+\\/\\d+|\\/\\d+)?(?:\\s*[–-]\\s*\\d+(?:[.,]\\d+)?(?:\\s*[¼½¾⅓⅔]|\\s+\\d+\\/\\d+|\\/\\d+)?)?|[¼½¾⅓⅔](?:\\s*[–-]\\s*[¼½¾⅓⅔])?)';
+
+const LEADING_APPROX_REGEX =
+  /^(?:ca\.?|c:a|cirka|drygt|knappt|ungefär|about|approx\.?)\s+/i;
+
+const SPACE_QTY_REGEX = new RegExp(`^${QTY_PATTERN_SOURCE}\\s+(.*)$`);
+const STANDALONE_QTY_ONLY_REGEX = new RegExp(`^${QTY_PATTERN_SOURCE}$`);
+
+const BOILERPLATE_LINE_REGEX =
+  /^(?:hem|recept|antal portioner|skriv ut|spara recept|spara|dela|dela recept|tillagningstid)$/i;
+
+const INGREDIENT_HEADER_REGEX = /^(ingredienser|ingredients)[:\s]*$/i;
+const STEP_HEADER_REGEX =
+  /^(gör så\s?här|så här gör du|instruktioner|tillagning|beredning|instructions|method)[:\s]*$/i;
+
+function normalizeParsedUnit(rawUnit: string): string {
+  const clean = rawUnit.toLowerCase().replace(/[.,]$/, '');
+  return UNIT_NORMALIZATION_MAP[clean] ?? clean;
+}
+
+function stripLeadingApprox(input: string): string {
+  return input.replace(LEADING_APPROX_REGEX, '').trim();
+}
+
+function isStandaloneQtyOrUnitLine(rawLine: string): boolean {
+  const cleaned = stripLeadingApprox(
+    rawLine
+      .replace(/^[\s•*\-–—]+/, '')
+      .replace(/\s+/g, ' ')
+      .trim()
+  );
+  if (!cleaned) return false;
+  if (STANDALONE_QTY_ONLY_REGEX.test(cleaned)) return true;
+
+  const gluedMatch = cleaned.match(GLUED_QTY_UNIT_REGEX);
+  if (gluedMatch && !gluedMatch[3].trim()) {
+    return true;
+  }
+
+  const spacedMatch = cleaned.match(SPACE_QTY_REGEX);
+  if (spacedMatch) {
+    const rest = spacedMatch[2].trim().toLowerCase().replace(/[.,]$/, '');
+    if (KNOWN_UNITS.has(rest)) return true;
+  }
+
+  return false;
+}
+
+function lineStartsWithQuantityAndUnit(rawLine: string): boolean {
+  const cleaned = stripLeadingApprox(
+    rawLine
+      .replace(/^[\s•*\-–—]+/, '')
+      .replace(/\s+/g, ' ')
+      .trim()
+  );
+  if (!cleaned) return false;
+  if (GLUED_QTY_UNIT_REGEX.test(cleaned)) return true;
+  const spacedMatch = cleaned.match(SPACE_QTY_REGEX);
+  if (!spacedMatch) return false;
+  const firstWord = (spacedMatch[2].trim().split(/\s+/)[0] ?? '')
+    .toLowerCase()
+    .replace(/[.,]$/, '');
+  return KNOWN_UNITS.has(firstWord);
+}
+
+function lineStartsWithQuantity(rawLine: string): boolean {
+  const cleaned = stripLeadingApprox(
+    rawLine
+      .replace(/^[\s•*\-–—]+/, '')
+      .replace(/\s+/g, ' ')
+      .trim()
+  );
+  if (!cleaned) return false;
+  return (
+    STANDALONE_QTY_ONLY_REGEX.test(cleaned) ||
+    GLUED_QTY_UNIT_REGEX.test(cleaned) ||
+    SPACE_QTY_REGEX.test(cleaned)
+  );
+}
+
+function mergeSplitIngredientLines(lines: string[]): string[] {
+  const merged: string[] = [];
+  for (let i = 0; i < lines.length; i += 1) {
+    const current = lines[i];
+    const next = lines[i + 1];
+    if (
+      next &&
+      isStandaloneQtyOrUnitLine(current) &&
+      !BOILERPLATE_LINE_REGEX.test(next) &&
+      !INGREDIENT_HEADER_REGEX.test(next) &&
+      !STEP_HEADER_REGEX.test(next) &&
+      !(next.endsWith(':') && next.length <= 40) &&
+      !/^\d+[.)]\s+/.test(next) &&
+      !lineStartsWithQuantity(next)
+    ) {
+      merged.push(`${current} ${next}`);
+      i += 1;
+    } else {
+      merged.push(current);
+    }
+  }
+  return merged;
+}
 
 function decodeHtmlEntities(input: string): string {
   return input
@@ -162,10 +328,28 @@ export function parseIngredientLine(
     };
   }
 
-  // Matcha inledande antal eller intervall (t.ex. "2,5", "1 ½", "1/2", "2–3", "2-3")
-  const qtyRegex =
-    /^(\d+(?:[.,]\d+)?(?:\s*[¼½¾⅓⅔]|\s+\d+\/\d+|\/\d+)?(?:\s*[–-]\s*\d+(?:[.,]\d+)?(?:\s*[¼½¾⅓⅔]|\s+\d+\/\d+|\/\d+)?)?|[¼½¾⅓⅔](?:\s*[–-]\s*[¼½¾⅓⅔])?)\s+(.*)$/;
-  const qtyMatch = cleaned.match(qtyRegex);
+  const normalizedForMatch = stripLeadingApprox(cleaned);
+
+  // Stöd både ihopskrivna mått ("2dl matlagningsgrädde", "500g kyckling") och vanliga ("2,5 dl mjöl")
+  const gluedMatch = normalizedForMatch.match(GLUED_QTY_UNIT_REGEX);
+  if (gluedMatch) {
+    const parsedQty = parseQuantityInput(gluedMatch[1]);
+    const remainingItem = gluedMatch[3].trim();
+    if (parsedQty.quantity !== null && remainingItem) {
+      const { item, note } = splitItemAndNote(remainingItem);
+      return {
+        group_name: groupName,
+        quantity: parsedQty.quantity,
+        quantity_max: parsedQty.quantity_max,
+        unit: normalizeParsedUnit(gluedMatch[2]),
+        item: item || remainingItem,
+        note,
+        original_text: cleaned,
+      };
+    }
+  }
+
+  const qtyMatch = normalizedForMatch.match(SPACE_QTY_REGEX);
 
   if (!qtyMatch) {
     const { item, note } = splitItemAndNote(cleaned);
@@ -209,7 +393,7 @@ export function parseIngredientLine(
     unit = 'fl oz';
     remainingItem = restTokens.slice(2).join(' ');
   } else if (KNOWN_UNITS.has(firstOne) && restTokens.length >= 2) {
-    unit = firstOne === 'gram' ? 'g' : firstOne;
+    unit = normalizeParsedUnit(firstOne);
     remainingItem = restTokens.slice(1).join(' ');
   }
 
@@ -418,14 +602,16 @@ export function parseRawRecipeText(
   let startIdx = 0;
 
   const isHeaderLine = (line: string) =>
-    /^(ingredienser|ingredients|gör så här|instruktioner|tillagning|beredning|instructions|method)[:\s]*$/i.test(
-      line
-    );
+    INGREDIENT_HEADER_REGEX.test(line) || STEP_HEADER_REGEX.test(line);
 
-  if (lines.length > 0 && !isHeaderLine(lines[0])) {
-    title = lines[0].replace(/^#+\s*/, '').trim();
+  const nonBoilerplate = lines.filter((line) => !BOILERPLATE_LINE_REGEX.test(line));
+
+  if (nonBoilerplate.length > 0 && !isHeaderLine(nonBoilerplate[0])) {
+    title = nonBoilerplate[0].replace(/^#+\s*/, '').trim();
     startIdx = 1;
   }
+
+  const bodyLines = mergeSplitIngredientLines(nonBoilerplate.slice(startIdx));
 
   let servings = 4;
   let cookMinutes: number | null = null;
@@ -435,15 +621,15 @@ export function parseRawRecipeText(
   const ingredients: RecipeDraft['ingredients'] = [];
   const steps: RecipeDraft['steps'] = [];
 
-  for (let i = startIdx; i < lines.length; i++) {
-    const line = lines[i];
+  for (let i = 0; i < bodyLines.length; i++) {
+    const line = bodyLines[i];
 
-    if (/^(ingredienser|ingredients)[:\s]*$/i.test(line)) {
+    if (INGREDIENT_HEADER_REGEX.test(line)) {
       mode = 'ingredients';
       continue;
     }
 
-    if (/^(gör så här|instruktioner|tillagning|beredning|instructions|method)[:\s]*$/i.test(line)) {
+    if (STEP_HEADER_REGEX.test(line)) {
       mode = 'steps';
       continue;
     }
@@ -467,8 +653,11 @@ export function parseRawRecipeText(
         continue;
       }
 
-      // Om vi möter en tydligt numrerad instruktion eller en lång mening (> 75 tecken)
-      if (/^\d+[.)]\s+/.test(line) || line.length > 85) {
+      // Växla till steg vid tydligt numrerat steg eller lång mening som inte startar med mängd + enhet
+      if (
+        /^\d+[.)]\s+[A-ZÅÄÖ]/.test(line) ||
+        (line.length > 110 && !lineStartsWithQuantityAndUnit(line))
+      ) {
         mode = 'steps';
       }
     }

@@ -23,7 +23,7 @@ import { processRecipeImage } from '@/lib/image';
 import { findPossibleDuplicate } from '@/lib/recipeParser';
 import { formatEditableQuantity, parseQuantityInput } from '@/lib/scaling';
 import { COMMON_UNITS } from '@/lib/units';
-import type { ImportResultMeta } from '@/services/importRecipe';
+import { importFromText, type ImportResultMeta } from '@/services/importRecipe';
 import type { RecipeDraft } from '@/types/recipe';
 
 interface IngredientFormRow {
@@ -77,8 +77,12 @@ export function RecipeEditPage() {
   } | null;
 
   const importedDraft = routeState?.importedDraft;
-  const importMeta = routeState?.importMeta;
-  const isReview = Boolean(importedDraft && importMeta);
+  const [activeImportMeta, setActiveImportMeta] = useState<ImportResultMeta | undefined>(
+    routeState?.importMeta
+  );
+  const [retryingAi, setRetryingAi] = useState(false);
+  const [retryAiError, setRetryAiError] = useState<string | null>(null);
+  const isReview = Boolean(importedDraft && activeImportMeta);
 
   const existing = isEditing ? getRecipeById(id) : undefined;
 
@@ -115,28 +119,22 @@ export function RecipeEditPage() {
     return match;
   }, [dismissedDupId, isEditing, isReview, recipes, title]);
 
-  useEffect(() => {
-    if (isEditing || !importedDraft || hydratedId === 'imported-draft') return;
-    setHydratedId('imported-draft');
-    setTitle(importedDraft.title);
-    setCategory(importedDraft.category);
-    setServingsText(String(importedDraft.servings || 4));
-    setPrepText(
-      importedDraft.prep_minutes !== null ? String(importedDraft.prep_minutes) : ''
-    );
-    setCookText(
-      importedDraft.cook_minutes !== null ? String(importedDraft.cook_minutes) : ''
-    );
-    setTags(importedDraft.tags);
-    setSourceName(importedDraft.source_name ?? '');
-    setSourceUrl(importedDraft.source_url ?? '');
-    setNotes(importedDraft.notes ?? '');
-    setImageUrl(importedDraft.image_url);
-    setImagePath(importedDraft.image_path ?? null);
-    setImageFile(importedDraft.imageFile ?? null);
+  const applyDraftToForm = useCallback((draft: RecipeDraft) => {
+    setTitle(draft.title);
+    setCategory(draft.category);
+    setServingsText(String(draft.servings || 4));
+    setPrepText(draft.prep_minutes !== null ? String(draft.prep_minutes) : '');
+    setCookText(draft.cook_minutes !== null ? String(draft.cook_minutes) : '');
+    setTags(draft.tags);
+    setSourceName(draft.source_name ?? '');
+    setSourceUrl(draft.source_url ?? '');
+    setNotes(draft.notes ?? '');
+    setImageUrl(draft.image_url);
+    setImagePath(draft.image_path ?? null);
+    setImageFile(draft.imageFile ?? null);
     setIngredients(
-      importedDraft.ingredients.length > 0
-        ? importedDraft.ingredients.map((ing) => ({
+      draft.ingredients.length > 0
+        ? draft.ingredients.map((ing) => ({
             key: makeRowKey(),
             qtyText: formatEditableQuantity(ing.quantity, ing.quantity_max),
             unit: ing.unit ?? '',
@@ -147,8 +145,8 @@ export function RecipeEditPage() {
         : [emptyIngredientRow()]
     );
     setSteps(
-      importedDraft.steps.length > 0
-        ? importedDraft.steps.map((step) => ({
+      draft.steps.length > 0
+        ? draft.steps.map((step) => ({
             key: makeRowKey(),
             instruction: step.instruction,
             durationText:
@@ -156,7 +154,34 @@ export function RecipeEditPage() {
           }))
         : [emptyStepRow()]
     );
-  }, [hydratedId, importedDraft, isEditing]);
+  }, []);
+
+  const handleRetryAiImport = async () => {
+    const rawText = activeImportMeta?.rawText;
+    if (!rawText) return;
+    setRetryingAi(true);
+    setRetryAiError(null);
+    setError(null);
+    try {
+      const res = await importFromText(rawText, { forceAi: true });
+      applyDraftToForm(res.draft);
+      setActiveImportMeta(res.meta);
+    } catch (err) {
+      setRetryAiError(
+        err instanceof Error
+          ? err.message
+          : 'AI svarade inte just nu. Försök igen om en liten stund.'
+      );
+    } finally {
+      setRetryingAi(false);
+    }
+  };
+
+  useEffect(() => {
+    if (isEditing || !importedDraft || hydratedId === 'imported-draft') return;
+    setHydratedId('imported-draft');
+    applyDraftToForm(importedDraft);
+  }, [applyDraftToForm, hydratedId, importedDraft, isEditing]);
 
   useEffect(() => {
     if (!existing || hydratedId === existing.id) return;
@@ -377,16 +402,49 @@ export function RecipeEditPage() {
         </button>
       </div>
 
-      {importMeta && (
-        <div className="mt-4 flex items-start gap-2.5 rounded-2xl bg-[var(--surface)] px-4 py-3 text-[14px] leading-relaxed text-[var(--ink)] linne-shadow">
-          {importMeta.method === 'gemini' ? (
-            <Sparkles size={17} className="mt-0.5 shrink-0 text-[var(--acc)]" />
-          ) : (
-            <CheckCircle2 size={17} className="mt-0.5 shrink-0 text-[var(--herb)]" />
-          )}
-          <span>{importMeta.message}</span>
-        </div>
-      )}
+      {activeImportMeta &&
+        (activeImportMeta.method === 'local-text' &&
+        activeImportMeta.aiFallbackReason ? (
+          <div
+            role="alert"
+            className="mt-4 rounded-2xl bg-[var(--warn-soft)] px-4 py-3 text-[14px] leading-relaxed text-[var(--warn-text)]"
+          >
+            <div className="flex items-start gap-2.5">
+              <AlertTriangle size={18} className="mt-0.5 shrink-0" />
+              <div className="flex-1">
+                <div className="font-semibold">{activeImportMeta.message}</div>
+                <p className="mt-1 text-[12px] opacity-85">
+                  Orsak: {activeImportMeta.aiFallbackReason}
+                </p>
+                {retryAiError && (
+                  <p className="mt-1.5 text-[12px] font-semibold">
+                    Nytt försök misslyckades: {retryAiError}
+                  </p>
+                )}
+                {activeImportMeta.rawText && (
+                  <button
+                    type="button"
+                    disabled={retryingAi}
+                    onClick={() => void handleRetryAiImport()}
+                    className="mt-2.5 inline-flex h-9 items-center gap-1.5 rounded-full bg-[var(--ink)] px-3.5 text-[13px] font-semibold text-[var(--bg)] disabled:opacity-60"
+                  >
+                    <Sparkles size={14} />
+                    {retryingAi ? 'Tolkar med AI...' : 'Försök igen med AI'}
+                  </button>
+                )}
+              </div>
+            </div>
+          </div>
+        ) : (
+          <div className="mt-4 flex items-start gap-2.5 rounded-2xl bg-[var(--surface)] px-4 py-3 text-[14px] leading-relaxed text-[var(--ink)] linne-shadow">
+            {activeImportMeta.method === 'gemini' ? (
+              <Sparkles size={17} className="mt-0.5 shrink-0 text-[var(--acc)]" />
+            ) : (
+              <CheckCircle2 size={17} className="mt-0.5 shrink-0 text-[var(--herb)]" />
+            )}
+            <span>{activeImportMeta.message}</span>
+          </div>
+        ))}
 
       {possibleDuplicate && (
         <div className="mt-3 flex items-start gap-3 rounded-2xl bg-[var(--warn-soft)] px-4 py-3 text-[14px] text-[var(--warn-text)]">
