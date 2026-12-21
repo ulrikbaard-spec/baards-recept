@@ -19,7 +19,7 @@ const LOCKED_CATEGORIES = [
   'Tillbehör',
 ] as const;
 
-type SourceType = 'url' | 'photo' | 'pdf' | 'text';
+type SourceType = 'url' | 'photo' | 'pdf' | 'text' | 'video' | 'fridge';
 
 interface ImportBody {
   sourceType: SourceType;
@@ -28,6 +28,8 @@ interface ImportBody {
   base64Data?: string;
   mimeType?: string;
   fileName?: string;
+  translateToSwedish?: boolean;
+  fridgeItems?: string[];
 }
 
 function jsonResponse(payload: unknown, status = 200): Response {
@@ -81,6 +83,23 @@ function decodeHtmlEntities(input: string): string {
 
 function stripHtmlTags(input: string): string {
   return decodeHtmlEntities(input.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim());
+}
+
+function extractMetaImageUrl(html: string): string | null {
+  const patterns = [
+    /<meta[^>]+property=["']og:image["'][^>]+content=["']([^"']+)["']/i,
+    /<meta[^>]+content=["']([^"']+)["'][^>]+property=["']og:image["']/i,
+    /<meta[^>]+name=["']twitter:image["'][^>]+content=["']([^"']+)["']/i,
+    /<meta[^>]+content=["']([^"']+)["'][^>]+name=["']twitter:image["']/i,
+  ];
+  for (const re of patterns) {
+    const match = html.match(re);
+    if (match?.[1]) {
+      const candidate = decodeHtmlEntities(match[1].trim());
+      if (/^https?:\/\//i.test(candidate)) return candidate;
+    }
+  }
+  return null;
 }
 
 function parseIsoDurationMinutes(value: unknown): number | null {
@@ -193,6 +212,23 @@ function formatSourceHost(url: string): string {
   return host;
 }
 
+function looksForeignRecipe(jsonLd: {
+  title: string;
+  rawIngredients: string[];
+  steps: Array<{ instruction: string }>;
+}): boolean {
+  const sample = [
+    jsonLd.title,
+    ...jsonLd.rawIngredients.slice(0, 8),
+    ...jsonLd.steps.slice(0, 3).map((s) => s.instruction),
+  ]
+    .join(' ')
+    .toLowerCase();
+  return /\b(cups?|tbsp|tsp|tablespoons?|teaspoons?|ounces?|oz|lbs?|pounds?|preheat|oven|skillet|simmer|chopped|minced|degrees|°f)\b/.test(
+    sample
+  );
+}
+
 function tryExtractJsonLd(html: string, url: string) {
   const scriptRegex = /<script[^>]+type=["']application\/(?:ld(?:\+|&#x2b;|&#43;))?json["'][^>]*>([\s\S]*?)<\/script>/gi;
   let match: RegExpExecArray | null;
@@ -268,7 +304,7 @@ async function fetchGeminiWithRetry(
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(payload),
-        signal: AbortSignal.timeout(20000),
+        signal: AbortSignal.timeout(30000),
       });
 
       if (res.ok) {
@@ -303,6 +339,8 @@ async function callGemini(params: {
   text?: string;
   base64Data?: string;
   mimeType?: string;
+  translateToSwedish?: boolean;
+  fridgeItems?: string[];
 }) {
   const apiKey = Deno.env.get('GEMINI_API_KEY');
   if (!apiKey) {
@@ -315,9 +353,11 @@ async function callGemini(params: {
   }
   const model = Deno.env.get('GEMINI_MODEL') || 'gemini-3.5-flash-lite';
 
-  const systemPrompt = `Du hjälper Familjen Baard att spara recept på svenska.
-Extrahera receptet och returnera ENBART giltig JSON med exakt denna struktur:
-{
+  const translateRule = params.translateToSwedish
+    ? '- VIKTIGT: Översätt hela receptet (titel, ingredienser, noter, steg, anteckningar) till naturlig, tydlig svensk kökssvenska OCH omvandla amerikanska/engelska mått till metriska svenska mått (cups -> dl, tbsp -> msk, tsp -> tsk, oz/lb -> g/kg, °F -> °C).'
+    : '- Om receptet är på engelska, behåll språket eller översätt bara enheter tydligt.';
+
+  const recipeSchema = `{
   "title": string,
   "category": "Förrätt" | "Huvudrätt" | "Efterrätt" | "Snacks" | "Frukost" | "Bakning" | "Dryck" | "Tillbehör",
   "tags": string[],
@@ -344,16 +384,47 @@ Extrahera receptet och returnera ENBART giltig JSON med exakt denna struktur:
     }
   ],
   "estimated_fields": string[]
+}`;
+
+  const systemPrompt =
+    params.sourceType === 'fridge'
+      ? `Du hjälper Familjen Baard att laga mat av det som finns i kylen ("Töm kylen").
+Föreslå exakt 3 realistiska, goda och familjevänliga recept på SVENSKA med metriska mått (dl, msk, tsk, g, °C) som använder råvarorna i listan (komplettera gärna med vanliga basvaror och högst 1–3 enkla extra ingredienser).
+Returnera ENBART giltig JSON med exakt denna struktur:
+{
+  "suggestions": [ ${recipeSchema} ]
 }
+Viktiga regler:
+- "quantity" och "quantity_max" måste ALLTID vara JSON-tal (t.ex. 0.5, 2.5) eller null.
+- Sätt "source_name": "Töm kylen (AI)" på varje förslag.`
+      : params.sourceType === 'video'
+        ? `Du hjälper Familjen Baard att spara recept från en video (t.ex. Instagram Reel eller skärminspelning).
+Lyssna noga på ljudet/rösten OCH läs all text som visas i bildrutorna genom hela videon för att extrahera receptet.
+Returnera ENBART giltig JSON med exakt denna struktur:
+${recipeSchema}
+Viktiga regler:
+- "quantity" och "quantity_max" måste ALLTID vara JSON-tal (t.ex. 0.5 för ½ eller 1/2, 2.5 för 2,5) eller null — aldrig textsträngar.
+- Ta med ALLA ingredienser och ALLA steg som nämns eller visas.
+- Om en mängd bara kan gissas ungefärligt, nämn fältet i "estimated_fields".
+- Sätt "source_name": "Video / Reel".
+${translateRule}`
+        : `Du hjälper Familjen Baard att spara recept på svenska.
+Extrahera receptet och returnera ENBART giltig JSON med exakt denna struktur:
+${recipeSchema}
 Viktiga regler:
 - "quantity" och "quantity_max" måste ALLTID vara JSON-tal (t.ex. 0.5 för ½ eller 1/2, 2.5 för 2,5) eller null — aldrig textsträngar.
 - Om mängd/mått och råvara står på separata rader i underlaget (t.ex. "1 msk" på en rad och "olja" på nästa, eller "ca 10 dl" följt av "grönsaksbuljong"), slå ihop dem till EN ingrediens.
 - Tolka ihopskrivna mått korrekt (t.ex. "2dl matlagningsgrädde" -> quantity: 2, unit: "dl", item: "matlagningsgrädde").
 - Ta med ALLA ingredienser och ALLA steg i receptet. Ignorera meny- och webbtext som "Hem", "Recept", "Antal portioner", "Skriv ut" eller "Spara recept".
-- Om receptet är på engelska, behåll språket eller översätt bara enheter tydligt. Hitta aldrig på ingredienser som inte finns i underlaget.`;
+${translateRule}
+- Hitta aldrig på ingredienser som inte finns i underlaget.`;
 
   const parts: Array<Record<string, unknown>> = [{ text: systemPrompt }];
-  if (params.text) {
+  if (params.sourceType === 'fridge' && params.fridgeItems?.length) {
+    parts.push({
+      text: `Råvaror i kylen/skafferiet just nu:\n${params.fridgeItems.join(', ')}`,
+    });
+  } else if (params.text) {
     parts.push({ text: `Receptunderlag:\n${params.text.slice(0, 24000)}` });
   }
   if (params.base64Data && params.mimeType) {
@@ -370,7 +441,7 @@ Viktiga regler:
     contents: [{ role: 'user', parts }],
     generationConfig: {
       responseMimeType: 'application/json',
-      temperature: 0.2,
+      temperature: params.sourceType === 'fridge' ? 0.5 : 0.2,
     },
   });
 
@@ -385,15 +456,14 @@ Viktiga regler:
     throw new Error('Kunde inte tolka något recept från underlaget.');
   }
 
-  const recipe = JSON.parse(cleanGeminiJson(rawJson));
+  const parsed = JSON.parse(cleanGeminiJson(rawJson));
   const usage = data?.usageMetadata ?? {};
   const promptTokens = Number(usage.promptTokenCount ?? 0);
   const outputTokens = Number(usage.candidatesTokenCount ?? 0);
-  // Uppskattad kostnad i SEK (Gemini 2.5 Flash)
   const costSek = Number((((promptTokens * 0.15 + outputTokens * 0.6) / 1_000_000) * 10.5).toFixed(4));
 
   return {
-    recipe,
+    parsed,
     model,
     promptTokens,
     outputTokens,
@@ -442,6 +512,39 @@ Deno.serve(async (req) => {
 
     const body = (await req.json()) as ImportBody;
     const sourceType = body.sourceType;
+    const translateToSwedish = Boolean(body.translateToSwedish);
+
+    if (sourceType === 'fridge') {
+      const items = (body.fridgeItems ?? [])
+        .map((s) => String(s ?? '').trim())
+        .filter(Boolean)
+        .slice(0, 15);
+      if (items.length === 0) {
+        return jsonResponse({ error: 'Ange minst en råvara.' }, 400);
+      }
+
+      const aiResult = await callGemini({ sourceType: 'fridge', fridgeItems: items });
+      const suggestions = Array.isArray(aiResult.parsed?.suggestions)
+        ? aiResult.parsed.suggestions
+        : [];
+
+      await adminClient.from('ai_usage').insert({
+        user_id: user.id,
+        user_email: email,
+        source_type: 'text',
+        used_ai: true,
+        model: `${aiResult.model} (fridge)`,
+        prompt_tokens: aiResult.promptTokens,
+        output_tokens: aiResult.outputTokens,
+        estimated_cost_sek: aiResult.costSek,
+      });
+
+      return jsonResponse({
+        usedAi: true,
+        method: 'gemini',
+        suggestions,
+      });
+    }
 
     if (sourceType === 'url') {
       const rawUrl = (body.url ?? '').trim();
@@ -481,9 +584,40 @@ Deno.serve(async (req) => {
       }
 
       const html = await pageRes.text();
-      const jsonLd = tryExtractJsonLd(html, pageRes.url || parsedUrl.toString());
+      const finalUrl = pageRes.url || parsedUrl.toString();
+      const metaImage = extractMetaImageUrl(html);
+      const jsonLd = tryExtractJsonLd(html, finalUrl);
 
       if (jsonLd) {
+        if (translateToSwedish && looksForeignRecipe(jsonLd)) {
+          const aiResult = await callGemini({
+            sourceType: 'url',
+            text: JSON.stringify(jsonLd),
+            translateToSwedish: true,
+          });
+          await adminClient.from('ai_usage').insert({
+            user_id: user.id,
+            user_email: email,
+            source_type: 'url',
+            used_ai: true,
+            model: `${aiResult.model} (translate-import)`,
+            prompt_tokens: aiResult.promptTokens,
+            output_tokens: aiResult.outputTokens,
+            estimated_cost_sek: aiResult.costSek,
+          });
+
+          return jsonResponse({
+            usedAi: true,
+            method: 'gemini',
+            recipe: {
+              ...aiResult.parsed,
+              source_url: finalUrl,
+              source_name: jsonLd.source_name,
+              image_url: jsonLd.image_url || metaImage || aiResult.parsed?.image_url || null,
+            },
+          });
+        }
+
         await adminClient.from('ai_usage').insert({
           user_id: user.id,
           user_email: email,
@@ -498,7 +632,10 @@ Deno.serve(async (req) => {
         return jsonResponse({
           usedAi: false,
           method: 'json-ld',
-          recipe: jsonLd,
+          recipe: {
+            ...jsonLd,
+            image_url: jsonLd.image_url || metaImage || null,
+          },
         });
       }
 
@@ -508,7 +645,11 @@ Deno.serve(async (req) => {
           .replace(/<style[\s\S]*?<\/style>/gi, ' ')
       );
 
-      const aiResult = await callGemini({ sourceType: 'url', text: plainText });
+      const aiResult = await callGemini({
+        sourceType: 'url',
+        text: plainText,
+        translateToSwedish,
+      });
       await adminClient.from('ai_usage').insert({
         user_id: user.id,
         user_email: email,
@@ -523,7 +664,11 @@ Deno.serve(async (req) => {
       return jsonResponse({
         usedAi: true,
         method: 'gemini',
-        recipe: { ...aiResult.recipe, source_url: parsedUrl.toString() },
+        recipe: {
+          ...aiResult.parsed,
+          source_url: finalUrl,
+          image_url: aiResult.parsed?.image_url || metaImage || null,
+        },
       });
     }
 
@@ -532,14 +677,19 @@ Deno.serve(async (req) => {
       text: body.text,
       base64Data: body.base64Data,
       mimeType: body.mimeType,
+      translateToSwedish,
     });
+
+    const dbSourceType = sourceType === 'video' ? 'photo' : sourceType;
+    const dbModel =
+      sourceType === 'video' ? `${aiResult.model} (video)` : aiResult.model;
 
     await adminClient.from('ai_usage').insert({
       user_id: user.id,
       user_email: email,
-      source_type: sourceType,
+      source_type: dbSourceType,
       used_ai: true,
-      model: aiResult.model,
+      model: dbModel,
       prompt_tokens: aiResult.promptTokens,
       output_tokens: aiResult.outputTokens,
       estimated_cost_sek: aiResult.costSek,
@@ -548,7 +698,7 @@ Deno.serve(async (req) => {
     return jsonResponse({
       usedAi: true,
       method: 'gemini',
-      recipe: aiResult.recipe,
+      recipe: aiResult.parsed,
     });
   } catch (err) {
     const message = err instanceof Error ? err.message : 'Ett oväntat fel uppstod vid import.';

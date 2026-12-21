@@ -17,6 +17,10 @@ import {
   Trash2,
   X,
 } from 'lucide-react';
+import {
+  ShoppingPickerModal,
+  type ShoppingCandidate,
+} from '@/components/ShoppingPickerModal';
 import { FAMILY_NAME, getFamilyMemberByEmail } from '@/config/family';
 import { useAuth } from '@/hooks/useAuth';
 import { useMealPlan } from '@/hooks/useMealPlan';
@@ -31,7 +35,9 @@ import {
   pickDinnerSuggestions,
   summarizeWeekWishes,
 } from '@/lib/mealPlan';
+import { isPantryStaple, readPantryStaples } from '@/lib/pantry';
 import { formatRatingSv } from '@/lib/recipeMeta';
+import { formatQuantity, scaleIngredient } from '@/lib/scaling';
 import type { DinnerSuggestionMode, MealPlanEntry } from '@/types/mealPlan';
 import type { Recipe } from '@/types/recipe';
 
@@ -78,7 +84,7 @@ export function MealPlanPage() {
     clearCurrentWeek,
     toggleWish,
   } = useMealPlan();
-  const { addMultipleRecipesIngredients } = useShoppingList();
+  const { addSelectedShoppingInputs } = useShoppingList();
 
   const currentUserEmail = member?.email.toLowerCase() ?? '';
   const currentWeekStart = getMondayOfWeek();
@@ -142,6 +148,7 @@ export function MealPlanPage() {
 
   // Skicka hela veckan till inköpslistan
   const [sendingWeek, setSendingWeek] = useState(false);
+  const [weekPickerOpen, setWeekPickerOpen] = useState(false);
   const [weekSentInfo, setWeekSentInfo] = useState<{
     itemCount: number;
     recipeCount: number;
@@ -286,27 +293,10 @@ export function MealPlanPage() {
     }
   };
 
-  const handleSendWeekToShoppingList = async () => {
+  const handleSendWeekToShoppingList = () => {
     if (plannedRecipeEntries.length === 0) return;
-    setSendingWeek(true);
     setActionError(null);
-    try {
-      const payload = plannedRecipeEntries.map(({ entry, recipe }) => ({
-        recipe,
-        servings: entry.servings,
-      }));
-      const res = await addMultipleRecipesIngredients(payload);
-      setWeekSentInfo(res);
-      setTimeout(() => setWeekSentInfo(null), 6000);
-    } catch (err) {
-      setActionError(
-        err instanceof Error
-          ? err.message
-          : 'Kunde inte skicka veckans ingredienser till inköpslistan.'
-      );
-    } finally {
-      setSendingWeek(false);
-    }
+    setWeekPickerOpen(true);
   };
 
   const handleClearWeek = async () => {
@@ -1054,6 +1044,75 @@ export function MealPlanPage() {
           </div>
         </div>
       )}
+      {weekPickerOpen &&
+        (() => {
+          const staples = readPantryStaples();
+          const flattened = plannedRecipeEntries.flatMap(({ entry, recipe }) =>
+            recipe.ingredients.map((ing) => {
+              const scaled = scaleIngredient(ing, recipe.servings, entry.servings);
+              const amt =
+                scaled.quantity !== null
+                  ? [formatQuantity(scaled.quantity), ing.unit ?? '']
+                      .filter(Boolean)
+                      .join(' ')
+                  : '';
+              return {
+                key: `${entry.id}-${ing.id}`,
+                item: ing.item,
+                amountText: amt,
+                isPantry: isPantryStaple(ing.item, staples),
+                recipeTitle: recipe.title,
+                input: {
+                  item: ing.item,
+                  quantity: scaled.quantity,
+                  unit: ing.unit,
+                  recipe_id: recipe.id,
+                  recipe_title: recipe.title,
+                },
+              };
+            })
+          );
+          const candidates: ShoppingCandidate[] = flattened.map((f) => ({
+            key: f.key,
+            item: f.item,
+            amountText: f.amountText,
+            isPantry: f.isPantry,
+            recipeTitle: f.recipeTitle,
+          }));
+
+          return (
+            <ShoppingPickerModal
+              title={`Skicka vecka ${isoWeek} till inköpslistan`}
+              subtitle={`${plannedRecipeEntries.length} recept · basvaror är för-avbockade.`}
+              candidates={candidates}
+              busy={sendingWeek}
+              onClose={() => setWeekPickerOpen(false)}
+              onConfirm={(selectedKeys) => {
+                const inputs = flattened
+                  .filter((f) => selectedKeys.has(f.key))
+                  .map((f) => f.input);
+                setSendingWeek(true);
+                void addSelectedShoppingInputs(inputs)
+                  .then((itemCount) => {
+                    setWeekPickerOpen(false);
+                    setWeekSentInfo({
+                      itemCount,
+                      recipeCount: plannedRecipeEntries.length,
+                    });
+                    setTimeout(() => setWeekSentInfo(null), 6000);
+                  })
+                  .catch((err) =>
+                    setActionError(
+                      err instanceof Error
+                        ? err.message
+                        : 'Kunde inte skicka veckans ingredienser till inköpslistan.'
+                    )
+                  )
+                  .finally(() => setSendingWeek(false));
+              }}
+            />
+          );
+        })()}
     </div>
   );
 }

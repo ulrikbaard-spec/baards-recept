@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Check, Download, LogOut, Smartphone, Upload, Users } from 'lucide-react';
+import { Check, Download, LogOut, Plus, Smartphone, Upload, Users, X } from 'lucide-react';
 import { ALLOWED_MEMBERS, FAMILY_NAME } from '@/config/family';
 import { useAuth } from '@/hooks/useAuth';
 import {
@@ -15,6 +15,11 @@ import {
   parseFamilyBackupJson,
   type ParsedBackupPreview,
 } from '@/lib/exportData';
+import {
+  DEFAULT_PANTRY_STAPLES,
+  readPantryStaples,
+  savePantryStaples,
+} from '@/lib/pantry';
 import { fetchMonthlyAiUsage, type MonthlyAiUsage } from '@/services/aiUsage';
 
 interface BeforeInstallPromptEvent extends Event {
@@ -45,6 +50,10 @@ export function MorePage() {
   const [backupError, setBackupError] = useState<string | null>(null);
   const [importingBackup, setImportingBackup] = useState(false);
   const [importedBackupCount, setImportedBackupCount] = useState<number | null>(null);
+  const [pantryStaples, setPantryStaples] = useState<string[]>(() =>
+    readPantryStaples()
+  );
+  const [newStapleText, setNewStapleText] = useState('');
   const [aiUsage, setAiUsage] = useState<MonthlyAiUsage | null>(null);
   const [installPrompt, setInstallPrompt] =
     useState<BeforeInstallPromptEvent | null>(null);
@@ -244,6 +253,80 @@ export function MorePage() {
               </button>
             );
           })}
+        </div>
+      </section>
+
+      <section className="mt-6">
+        <div className="mb-2 flex items-center justify-between">
+          <span className="text-[14px] font-bold text-[var(--ink)]">
+            Skafferi / Basvaror
+          </span>
+          <button
+            type="button"
+            onClick={() => {
+              const reset = savePantryStaples([...DEFAULT_PANTRY_STAPLES]);
+              setPantryStaples(reset);
+            }}
+            className="text-[12px] font-semibold text-[var(--muted)] hover:text-[var(--ink)]"
+          >
+            Återställ standard
+          </button>
+        </div>
+        <div className="linne-shadow rounded-[22px] bg-[var(--surface)] p-4">
+          <p className="text-[13px] leading-relaxed text-[var(--muted)]">
+            Dessa varor är automatiskt urkryssade när du skickar recept eller
+            veckomenyn till inköpslistan.
+          </p>
+          <div className="mt-3 flex flex-wrap gap-1.5">
+            {pantryStaples.map((staple) => (
+              <span
+                key={staple}
+                className="inline-flex h-8 items-center gap-1 rounded-full border border-[var(--line2)] bg-[var(--bg)] px-3 text-[13px] font-semibold text-[var(--ink)]"
+              >
+                {staple}
+                <button
+                  type="button"
+                  aria-label={`Ta bort ${staple}`}
+                  onClick={() => {
+                    const next = savePantryStaples(
+                      pantryStaples.filter((s) => s !== staple)
+                    );
+                    setPantryStaples(next);
+                  }}
+                  className="ml-0.5 text-[var(--muted)] hover:text-[var(--danger)]"
+                >
+                  <X size={13} />
+                </button>
+              </span>
+            ))}
+          </div>
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              const trimmed = newStapleText.trim();
+              if (!trimmed) return;
+              const next = savePantryStaples([...pantryStaples, trimmed]);
+              setPantryStaples(next);
+              setNewStapleText('');
+            }}
+            className="mt-3 flex gap-2"
+          >
+            <input
+              type="text"
+              value={newStapleText}
+              onChange={(e) => setNewStapleText(e.target.value)}
+              placeholder="Lägg till basvara, t.ex. soja..."
+              className="h-10 min-w-0 flex-1 rounded-xl border border-[var(--line2)] bg-[var(--bg)] px-3 text-[14px] text-[var(--ink)] outline-none placeholder:text-[var(--muted)]"
+            />
+            <button
+              type="submit"
+              disabled={!newStapleText.trim()}
+              className="inline-flex h-10 shrink-0 items-center gap-1 rounded-xl bg-[var(--ink)] px-3.5 text-[13px] font-semibold text-[var(--bg)] disabled:opacity-40"
+            >
+              <Plus size={14} />
+              Lägg till
+            </button>
+          </form>
         </div>
       </section>
 

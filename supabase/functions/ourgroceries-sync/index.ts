@@ -11,17 +11,24 @@ const corsHeaders = {
 const OURGROCERIES_BASE = 'https://www.ourgroceries.com';
 const DEFAULT_LIST_NAME = 'Handla';
 
+type IncomingItem = string | { value: string; category?: string | null };
+
 interface OurGroceriesBody {
   action?: 'lists' | 'send';
   listId?: string;
   listName?: string;
-  items?: string[];
+  items?: IncomingItem[];
 }
 
 interface RawShoppingList {
   id: string;
   name: string;
   listType?: string;
+}
+
+interface RawCategoryItem {
+  id: string;
+  value?: string;
 }
 
 function jsonResponse(payload: unknown, status = 200): Response {
@@ -53,6 +60,7 @@ function extractSessionCookie(headers: Headers): string | null {
 async function signInOurGroceries(email: string, password: string): Promise<{
   cookie: string;
   teamId: string;
+  categoryListId: string | null;
 }> {
   const bodyParams = new URLSearchParams();
   bodyParams.set('emailAddress', email);
@@ -104,7 +112,19 @@ async function signInOurGroceries(email: string, password: string): Promise<{
     throw new Error('Kunde inte läsa familjens teamId från OurGroceries.');
   }
 
-  return { cookie, teamId: teamMatch[1] };
+  let categoryListId: string | null = null;
+  try {
+    const metaMatch = html.match(/g_staticMetalist\s*=\s*(\[[\s\S]*?\]);/);
+    if (metaMatch?.[1]) {
+      const metalist = JSON.parse(metaMatch[1]) as RawShoppingList[];
+      const catList = metalist.find((l) => l?.listType === 'CATEGORY');
+      if (catList?.id) categoryListId = catList.id;
+    }
+  } catch {
+    // Hoppa över om OurGroceries ändrar format på g_staticMetalist
+  }
+
+  return { cookie, teamId: teamMatch[1], categoryListId };
 }
 
 async function callOurGroceriesApi<T = Record<string, unknown>>(
@@ -132,6 +152,37 @@ async function callOurGroceriesApi<T = Record<string, unknown>>(
   }
 
   return (await res.json()) as T;
+}
+
+async function loadCategoryMap(
+  cookie: string,
+  teamId: string,
+  categoryListId: string | null
+): Promise<{ categoryIdByName: Map<string, string>; categoryNames: string[] }> {
+  const categoryIdByName = new Map<string, string>();
+  const categoryNames: string[] = [];
+
+  if (!categoryListId) {
+    return { categoryIdByName, categoryNames };
+  }
+
+  try {
+    const data = await callOurGroceriesApi<{
+      list?: { items?: RawCategoryItem[] };
+    }>(cookie, teamId, 'getList', { listId: categoryListId });
+
+    for (const item of data.list?.items ?? []) {
+      const name = typeof item?.value === 'string' ? item.value.trim() : '';
+      if (item?.id && name) {
+        categoryIdByName.set(name.toLowerCase(), item.id);
+        categoryNames.push(name);
+      }
+    }
+  } catch {
+    // Kategorikoppling är bonus — fall tillbaka tyst om getList misslyckas
+  }
+
+  return { categoryIdByName, categoryNames };
 }
 
 Deno.serve(async (req) => {
@@ -203,10 +254,18 @@ Deno.serve(async (req) => {
     const body = (await req.json()) as OurGroceriesBody;
     const action = body.action ?? 'lists';
 
-    const { cookie, teamId } = await signInOurGroceries(ogEmail, ogPassword);
-    const overview = await callOurGroceriesApi<{
-      shoppingLists?: RawShoppingList[];
-    }>(cookie, teamId, 'getOverview');
+    const { cookie, teamId, categoryListId } = await signInOurGroceries(
+      ogEmail,
+      ogPassword
+    );
+    const [overview, categoryInfo] = await Promise.all([
+      callOurGroceriesApi<{ shoppingLists?: RawShoppingList[] }>(
+        cookie,
+        teamId,
+        'getOverview'
+      ),
+      loadCategoryMap(cookie, teamId, categoryListId),
+    ]);
 
     const lists = (overview.shoppingLists ?? [])
       .filter((l) => l && typeof l.id === 'string' && typeof l.name === 'string')
@@ -217,15 +276,24 @@ Deno.serve(async (req) => {
         configured: true,
         defaultListName: DEFAULT_LIST_NAME,
         lists,
+        categories: categoryInfo.categoryNames,
       });
     }
 
     if (action === 'send') {
-      const cleanItems = (body.items ?? [])
-        .map((item) => String(item ?? '').trim())
-        .filter(Boolean);
+      const normalizedItems = (body.items ?? [])
+        .map((raw) => {
+          if (typeof raw === 'string') {
+            return { value: raw.trim(), category: null as string | null };
+          }
+          return {
+            value: String(raw?.value ?? '').trim(),
+            category: raw?.category ? String(raw.category).trim() : null,
+          };
+        })
+        .filter((entry) => entry.value.length > 0);
 
-      if (cleanItems.length === 0) {
+      if (normalizedItems.length === 0) {
         return jsonResponse({ error: 'Inga varor att skicka.' }, 400);
       }
 
@@ -246,15 +314,32 @@ Deno.serve(async (req) => {
         );
       }
 
-      await callOurGroceriesApi(cookie, teamId, 'insertItems', {
-        items: cleanItems.map((value) => ({
+      let categorizedCount = 0;
+      const insertPayload = normalizedItems.map((entry) => {
+        const catId = entry.category
+          ? categoryInfo.categoryIdByName.get(entry.category.toLowerCase())
+          : undefined;
+        if (catId) {
+          categorizedCount += 1;
+          return {
+            listId: target.id,
+            value: entry.value,
+            categoryId: catId,
+          };
+        }
+        return {
           listId: target.id,
-          value,
-        })),
+          value: entry.value,
+        };
+      });
+
+      await callOurGroceriesApi(cookie, teamId, 'insertItems', {
+        items: insertPayload,
       });
 
       return jsonResponse({
-        addedCount: cleanItems.length,
+        addedCount: normalizedItems.length,
+        categorizedCount,
         listId: target.id,
         listName: target.name,
         lists,

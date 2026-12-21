@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import type { ShoppingItem } from '@/types/shopping';
+import { normalizeShoppingAisle, type ShoppingItem } from '@/types/shopping';
 import {
   classifyAisle,
   formatOurGroceriesText,
@@ -7,17 +7,26 @@ import {
 } from './shoppingMerge';
 
 describe('shoppingMerge', () => {
-  it('kategoriserar varor till svenska butiksavdelningar och respekterar cache', () => {
-    expect(classifyAisle('Färsk koriander')).toBe('Grönsaker & Frukt');
-    expect(classifyAisle('Vispgrädde')).toBe('Mejeri');
-    expect(classifyAisle('Kycklingfilé')).toBe('Kött & Fisk');
-    expect(classifyAisle('Formbröd')).toBe('Bröd & Bageri');
-    expect(classifyAisle('Rigatoni')).toBe('Skafferi');
-    expect(classifyAisle('Svartpeppar')).toBe('Kryddor');
-    expect(classifyAisle('Fryst bladspenat')).toBe('Fryst');
+  it('kategoriserar varor till Ulriks 11 OurGroceries-kategorier och respekterar cache/legacy', () => {
+    expect(classifyAisle('Färsk koriander')).toBe('7 Frukt o Grönsaker');
+    expect(classifyAisle('Vispgrädde')).toBe('9 Mejeri');
+    expect(classifyAisle('Kycklingfilé')).toBe('2 Kött o Pålägg');
+    expect(classifyAisle('Baguette')).toBe('11 Bröd');
+    expect(classifyAisle('Rigatoni')).toBe('8 Torrvaror');
+    expect(classifyAisle('Svartpeppar')).toBe('5 Kryddor');
+    expect(classifyAisle('Oliver')).toBe('5 Kryddor');
+    expect(classifyAisle('Frusen spenat')).toBe('6 Frusen Mat');
+    expect(classifyAisle('Soppåsar')).toBe('3 Hygien');
+    expect(classifyAisle('Whiskey')).toBe('4 Dryck');
+    expect(classifyAisle('Halstabletter')).toBe('10 Godis');
+    expect(classifyAisle('Okänd pryl')).toBe('1 Diverse');
     expect(
-      classifyAisle('Specialvara', { specialvara: 'Mejeri' })
-    ).toBe('Mejeri');
+      classifyAisle('Specialvara', { specialvara: '9 Mejeri' })
+    ).toBe('9 Mejeri');
+
+    expect(normalizeShoppingAisle('Mejeri')).toBe('9 Mejeri');
+    expect(normalizeShoppingAisle('Grönsaker & Frukt')).toBe('7 Frukt o Grönsaker');
+    expect(normalizeShoppingAisle('Övrigt')).toBe('1 Diverse');
   });
 
   it('slår ihop samma vara med matchande eller kompatibla metriska mått', () => {
@@ -27,7 +36,7 @@ describe('shoppingMerge', () => {
         item: 'vitlök',
         quantity: 2,
         unit: 'klyftor',
-        aisle: 'Grönsaker & Frukt',
+        aisle: '7 Frukt o Grönsaker',
         checked: false,
         checked_by_email: null,
         added_by_email: 'ulrik@baard.se',
@@ -41,7 +50,7 @@ describe('shoppingMerge', () => {
         item: 'vispgrädde',
         quantity: 2,
         unit: 'dl',
-        aisle: 'Mejeri',
+        aisle: '9 Mejeri',
         checked: false,
         checked_by_email: null,
         added_by_email: 'ulrik@baard.se',
@@ -55,8 +64,8 @@ describe('shoppingMerge', () => {
         item: 'smör',
         quantity: 600,
         unit: 'g',
-        aisle: 'Mejeri',
-        checked: true, // Redan avbockad ska aldrig ändras
+        aisle: '9 Mejeri',
+        checked: true,
         checked_by_email: 'maria@baard.se',
         added_by_email: 'maria@baard.se',
         recipe_id: null,
@@ -86,14 +95,14 @@ describe('shoppingMerge', () => {
     expect(plan.toInsert[2]).toMatchObject({ item: 'tomat', quantity: 3, unit: 'st' });
   });
 
-  it('formaterar ren text för OurGroceries utan avbockade varor', () => {
+  it('formaterar ren text för OurGroceries sorterad efter OurGroceries-ordningen', () => {
     const items: ShoppingItem[] = [
       {
         id: '1',
         item: 'Pasta',
         quantity: 500,
         unit: 'g',
-        aisle: 'Skafferi',
+        aisle: '8 Torrvaror',
         checked: false,
         checked_by_email: null,
         added_by_email: null,
@@ -107,7 +116,7 @@ describe('shoppingMerge', () => {
         item: 'Avokado',
         quantity: 2,
         unit: 'st',
-        aisle: 'Grönsaker & Frukt',
+        aisle: '7 Frukt o Grönsaker',
         checked: false,
         checked_by_email: null,
         added_by_email: null,
@@ -121,7 +130,7 @@ describe('shoppingMerge', () => {
         item: 'Salt',
         quantity: null,
         unit: null,
-        aisle: 'Kryddor',
+        aisle: '5 Kryddor',
         checked: true,
         checked_by_email: 'ulrik@baard.se',
         added_by_email: null,

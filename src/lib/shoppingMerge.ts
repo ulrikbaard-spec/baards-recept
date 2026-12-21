@@ -13,43 +13,63 @@ function swedishWordPattern(words: string): RegExp {
 
 const AISLE_KEYWORDS: Array<{ aisle: ShoppingAisle; pattern: RegExp }> = [
   {
-    aisle: 'Fryst',
-    pattern: swedishWordPattern('fryst|frysta|glass|ärter|edamame|frysta bär'),
-  },
-  {
-    aisle: 'Bröd & Bageri',
+    aisle: '6 Frusen Mat',
     pattern: swedishWordPattern(
-      'bröd|formbröd|toast|baguette|tortilla|pitabröd|korvbröd|hamburgerbröd|croissant|fralla'
+      'fryst|frysta|frusen|frusna|glass|ärter|edamame|frysta bär|frusen spenat|pommes'
     ),
   },
   {
-    aisle: 'Kött & Fisk',
+    aisle: '3 Hygien',
     pattern: swedishWordPattern(
-      'kyckling|kycklingfilé|kycklingbröstfilé|köttfärs|nötfärs|fläsk|fläskfilé|bacon|skinka|korv|biff|entrecote|lax|laxfilé|torsk|räkor|handskalade räkor|löjrom|tonfisk|sill|kalkon|lamm'
+      'soppåsar|soppåse|toapapper|toalettpapper|hushållspapper|diskmedel|tvål|schampo|balsam|tandkräm|tandborste|tvättmedel|sköljmedel|bakplåtspapper|plastfolie|aluminiumfolie|folie|fryspåsar|disktrasa|svamp'
     ),
   },
   {
-    aisle: 'Mejeri',
+    aisle: '10 Godis',
     pattern: swedishWordPattern(
-      'mjölk|grädde|vispgrädde|mellangrädde|matlagningsgrädde|smör|margarin|ost|parmesan|mozzarella|feta|halloumi|cheddar|crème fraîche|creme fraiche|gräddfil|yoghurt|kvarg|fil|ägg|majonnäs'
+      'godis|lösgodis|chips|ostbågar|popcorn|lakrits|halstabletter|halstablett|chokladkaka|smågodis|kex|kakor|marshmallows|tuggummi|nutella'
     ),
   },
   {
-    aisle: 'Grönsaker & Frukt',
+    aisle: '4 Dryck',
     pattern: swedishWordPattern(
-      'lök|rödlök|gul lök|purjolök|vitlök|sötpotatis|potatis|morot|morötter|tomat|tomater|körsbärstomat|gurka|paprika|broccoli|spenat|bladspenat|rucola|sallad|avokado|citron|citronsaft|lime|äpple|banan|bär|persilja|dill|färsk dill|koriander|basilika|ingefära|champinjon|champinjoner|svamp|squash|zucchini|aubergine|selleri|kål|majs|blåbär'
+      'juice|äppeljuice|apelsinjuice|läsk|cola|fanta|saft|vin|rödvin|vitt vin|öl|whiskey|whisky|cider|mineralvatten|bubbelvatten|energidryck|kaffe|te|chai|must|glögg'
     ),
   },
   {
-    aisle: 'Kryddor',
+    aisle: '11 Bröd',
     pattern: swedishWordPattern(
-      'salt|peppar|svartpeppar|vitpeppar|kanel|kardemumma|oregano|timjan|rosmarin|paprikapulver|curry|spiskummin|gurkmeja|chili|chiliflakes|vaniljsocker|bakpulver|bikarbonat|buljong|fond|pepparrot'
+      'bröd|formbröd|toast|baguette|tortilla|pitabröd|korvbröd|hamburgerbröd|brioche|croissant|fralla|knäckebröd|tunnbröd|naan|surdegsbröd|ciabatta|pizzadeg'
     ),
   },
   {
-    aisle: 'Skafferi',
+    aisle: '2 Kött o Pålägg',
     pattern: swedishWordPattern(
-      'pasta|spaghetti|tagliatelle|rigatoni|penne|makaroner|ris|quinoa|couscous|mjöl|vetemjöl|grahamsmjöl|havregryn|socker|strösocker|florsocker|sirap|honung|kakao|choklad|olja|olivolja|rapsolja|vinäger|soja|tahini|soltorkade tomater|krossade tomater|kokosmjölk|bönor|linser|kikärtor|nötter|mandel|sesam|senap|ketchup|vatten'
+      'kyckling|kycklingfilé|kycklingbröstfilé|kycklinglårfilé|köttfärs|nötfärs|blandfärs|fläsk|fläskfilé|fläskkött|bacon|skinka|pålägg|salami|leverpastej|korv|falukorv|biff|entrecote|oxfilé|lax|laxfilé|torsk|räkor|handskalade räkor|löjrom|tonfisk|sill|kalkon|lamm|pizza färsk'
+    ),
+  },
+  {
+    aisle: '9 Mejeri',
+    pattern: swedishWordPattern(
+      'mjölk|grädde|vispgrädde|mellangrädde|matlagningsgrädde|smör|margarin|ost|parmesan|mozzarella|feta|fetaost|halloumi|cheddar|färskost|philadelphia|crème fraîche|creme fraiche|gräddfil|yoghurt|grekisk yoghurt|turkisk yoghurt|kvarg|fil|ägg|majonnäs|aioli|havremjölk|havregrädde'
+    ),
+  },
+  {
+    aisle: '7 Frukt o Grönsaker',
+    pattern: swedishWordPattern(
+      'lök|rödlök|gul lök|purjolök|salladslök|vitlök|sötpotatis|potatis|morot|morötter|tomat|tomater|körsbärstomat|gurka|paprika|broccoli|spenat|bladspenat|rucola|sallad|avokado|citron|citronsaft|lime|apelsin|äpple|päron|banan|bär|blåbär|hallon|lingon|persilja|dill|färsk dill|koriander|basilika|ingefära|champinjon|champinjoner|svamp|squash|zucchini|aubergine|selleri|kål|majs|tomatsalsa'
+    ),
+  },
+  {
+    aisle: '5 Kryddor',
+    pattern: swedishWordPattern(
+      'salt|peppar|svartpeppar|vitpeppar|kanel|kardemumma|oregano|timjan|rosmarin|paprikapulver|paprikakrydda|curry|spiskummin|gurkmeja|chili|chiliflakes|vaniljsocker|bakpulver|bikarbonat|buljong|fond|kycklingfond|grönsaksbuljong|pepparrot|krydda|kryddor|oliver|kapris|soja|ostronsås|vinäger|senap|ketchup|sås'
+    ),
+  },
+  {
+    aisle: '8 Torrvaror',
+    pattern: swedishWordPattern(
+      'pasta|spaghetti|spagetti|tagliatelle|rigatoni|penne|makaroner|nudlar|risnudlar|ris|quinoa|couscous|mjöl|vetemjöl|grahamsmjöl|majsstärkelse|maizena|havregryn|socker|strösocker|florsocker|sirap|honung|kakao|choklad|olja|olivolja|rapsolja|tahini|soltorkade tomater|krossade tomater|kokosmjölk|bönor|linser|kikärtor|nötter|mandel|sesam|sesamfrön|ströbröd|pepparkakor|vatten'
     ),
   },
 ];
@@ -120,7 +140,7 @@ export function classifyAisle(
     }
   }
 
-  return 'Övrigt';
+  return '1 Diverse';
 }
 
 export function mergeUnitAmounts(

@@ -14,7 +14,7 @@ import {
 import { FAMILY_NAME, getFamilyMemberByEmail } from '@/config/family';
 import { useShoppingList } from '@/hooks/useShoppingList';
 import {
-  buildOurGroceriesItemLines,
+  buildOurGroceriesPayloadItems,
   DEFAULT_OURGROCERIES_LIST_NAME,
   resolveTargetOurGroceriesList,
   type OurGroceriesList,
@@ -31,6 +31,23 @@ import { isSupabaseConfigured } from '@/services/supabase';
 import { SHOPPING_AISLES } from '@/types/shopping';
 
 const LOCAL_OG_LIST_KEY = 'baards_ourgroceries_list_v1';
+const LOCAL_OG_CLEAR_KEY = 'baards_ourgroceries_clear_after_send_v1';
+
+function readStoredClearAfterSend(): boolean {
+  try {
+    return window.localStorage.getItem(LOCAL_OG_CLEAR_KEY) === 'true';
+  } catch {
+    return false;
+  }
+}
+
+function saveStoredClearAfterSend(val: boolean): void {
+  try {
+    window.localStorage.setItem(LOCAL_OG_CLEAR_KEY, String(val));
+  } catch {
+    // Ignorera lagringsfel
+  }
+}
 
 function readStoredOgListName(): string {
   try {
@@ -58,6 +75,7 @@ export function GroceryPage() {
     addQuickItem,
     toggleItem,
     removeItem,
+    removeShoppingItemsByIds,
     clearChecked,
     removeRecipeFromList,
   } = useShoppingList();
@@ -74,9 +92,15 @@ export function GroceryPage() {
     readStoredOgListName()
   );
   const [ogSending, setOgSending] = useState(false);
+  const [clearAfterSend, setClearAfterSend] = useState<boolean>(() =>
+    readStoredClearAfterSend()
+  );
   const [ogSentInfo, setOgSentInfo] = useState<{
     addedCount: number;
+    categorizedCount: number;
     listName: string;
+    sentIds: string[];
+    autoCleared: boolean;
   } | null>(null);
   const [ogError, setOgError] = useState<string | null>(null);
 
@@ -184,8 +208,9 @@ export function GroceryPage() {
   };
 
   const handleSendToOurGroceries = async () => {
-    const lines = buildOurGroceriesItemLines(items);
-    if (lines.length === 0) return;
+    const payloadItems = buildOurGroceriesPayloadItems(items);
+    if (payloadItems.length === 0) return;
+    const sentIds = unchecked.map((it) => it.id);
 
     setOgSending(true);
     setOgError(null);
@@ -194,7 +219,7 @@ export function GroceryPage() {
     try {
       const matched = resolveTargetOurGroceriesList(ogLists, selectedListName);
       const res = await sendToOurGroceries({
-        items: lines,
+        items: payloadItems,
         listId:
           matched?.name.toLowerCase() === selectedListName.trim().toLowerCase()
             ? matched.id
@@ -205,8 +230,19 @@ export function GroceryPage() {
       if (res.lists.length > 0) setOgLists(res.lists);
       setSelectedListName(res.listName);
       saveStoredOgListName(res.listName);
-      setOgSentInfo({ addedCount: res.addedCount, listName: res.listName });
-      setTimeout(() => setOgSentInfo(null), 5000);
+
+      if (clearAfterSend && sentIds.length > 0) {
+        await removeShoppingItemsByIds(sentIds);
+      }
+
+      setOgSentInfo({
+        addedCount: res.addedCount,
+        categorizedCount: res.categorizedCount,
+        listName: res.listName,
+        sentIds,
+        autoCleared: clearAfterSend,
+      });
+      setTimeout(() => setOgSentInfo(null), clearAfterSend ? 5000 : 8000);
     } catch (err) {
       setOgError(
         err instanceof Error
@@ -484,10 +520,35 @@ export function GroceryPage() {
           </div>
 
           {ogSentInfo ? (
-            <div className="flex items-center justify-center gap-2 rounded-full bg-[var(--herb-soft)] px-4 py-3.5 text-[15px] font-semibold text-[var(--herb-text)]">
-              <Check size={18} strokeWidth={2.6} />
-              {ogSentInfo.addedCount} varor skickades direkt till{' '}
-              {ogSentInfo.listName} i OurGroceries!
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl bg-[var(--herb-soft)] px-4 py-3 text-[14px] font-semibold text-[var(--herb-text)]">
+              <span className="inline-flex items-center gap-2">
+                <Check size={17} strokeWidth={2.6} />
+                <span>
+                  {ogSentInfo.addedCount} varor skickades till{' '}
+                  {ogSentInfo.listName}
+                  {ogSentInfo.categorizedCount > 0
+                    ? ` (kategoriserade i ${ogSentInfo.categorizedCount} st)`
+                    : ''}
+                  {ogSentInfo.autoCleared ? ' · listan rensad' : '!'}
+                </span>
+              </span>
+
+              {!ogSentInfo.autoCleared && ogSentInfo.sentIds.length > 0 && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    const ids = ogSentInfo.sentIds;
+                    void removeShoppingItemsByIds(ids).then(() =>
+                      setOgSentInfo((prev) =>
+                        prev ? { ...prev, autoCleared: true, sentIds: [] } : null
+                      )
+                    );
+                  }}
+                  className="shrink-0 underline underline-offset-4"
+                >
+                  Rensa skickade varor
+                </button>
+              )}
             </div>
           ) : (
             <button
@@ -502,6 +563,19 @@ export function GroceryPage() {
                 : `Skicka till OurGroceries (${selectedListName})`}
             </button>
           )}
+
+          <label className="mt-2.5 flex cursor-pointer items-center gap-2 text-[13px] font-medium text-[var(--muted)]">
+            <input
+              type="checkbox"
+              checked={clearAfterSend}
+              onChange={(e) => {
+                setClearAfterSend(e.target.checked);
+                saveStoredClearAfterSend(e.target.checked);
+              }}
+              className="h-4 w-4 rounded accent-[var(--acc)]"
+            />
+            <span>Rensa varor här automatiskt efter utskick</span>
+          </label>
 
           {ogError && (
             <div

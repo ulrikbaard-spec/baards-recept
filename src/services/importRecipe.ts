@@ -6,10 +6,15 @@ import {
   parseRawRecipeText,
 } from '@/lib/recipeParser';
 import { parseQuantityInput } from '@/lib/scaling';
+import { extractVideoThumbnail } from '@/lib/videoThumbnail';
 import { isSupabaseConfigured, supabase } from '@/services/supabase';
 import type { RecipeDraft } from '@/types/recipe';
 
-export type ImportSourceType = 'url' | 'photo' | 'pdf' | 'text';
+export type ImportSourceType = 'url' | 'photo' | 'pdf' | 'text' | 'video';
+
+export interface ImportOptions {
+  translateToSwedish?: boolean;
+}
 
 export interface ImportResultMeta {
   method: 'json-ld' | 'gemini' | 'local-text' | 'manual-fallback';
@@ -53,7 +58,7 @@ interface EdgeRecipeStep {
 interface EdgeImportResponse {
   usedAi: boolean;
   method: 'json-ld' | 'gemini';
-  recipe: {
+  recipe?: {
     title?: string;
     category?: string;
     tags?: string[];
@@ -69,11 +74,12 @@ interface EdgeImportResponse {
     steps?: EdgeRecipeStep[];
     estimated_fields?: string[];
   };
+  suggestions?: NonNullable<EdgeImportResponse['recipe']>[];
   error?: string;
 }
 
 function mapEdgeResponseToDraft(payload: EdgeImportResponse): RecipeDraft {
-  const r = payload.recipe;
+  const r = payload.recipe ?? {};
   const title = (r.title ?? '').trim() || 'Importerat recept';
 
   const ingredients: RecipeDraft['ingredients'] = Array.isArray(r.ingredients)
@@ -162,7 +168,10 @@ async function invokeEdgeImport(body: Record<string, unknown>): Promise<EdgeImpo
   return data;
 }
 
-export async function importFromUrl(rawUrl: string): Promise<ImportResult> {
+export async function importFromUrl(
+  rawUrl: string,
+  options?: ImportOptions
+): Promise<ImportResult> {
   const trimmed = rawUrl.trim();
   if (!trimmed) {
     throw new Error('Klistra in en webbadress till ett recept först.');
@@ -172,8 +181,14 @@ export async function importFromUrl(rawUrl: string): Promise<ImportResult> {
     ? trimmed
     : `https://${trimmed}`;
 
+  const translateToSwedish = Boolean(options?.translateToSwedish);
+
   if (isSupabaseConfigured && supabase) {
-    const res = await invokeEdgeImport({ sourceType: 'url', url: normalizedUrl });
+    const res = await invokeEdgeImport({
+      sourceType: 'url',
+      url: normalizedUrl,
+      translateToSwedish,
+    });
     const draft = mapEdgeResponseToDraft(res);
     return {
       draft,
@@ -183,8 +198,10 @@ export async function importFromUrl(rawUrl: string): Promise<ImportResult> {
         message:
           res.method === 'json-ld'
             ? 'Hämtat direkt via strukturerad receptdata (JSON-LD) utan AI-kostnad.'
-            : 'Inläst med AI från webbsidan — granska mängder och steg innan du sparar.',
-        estimatedFields: res.recipe.estimated_fields ?? [],
+            : translateToSwedish
+              ? 'Inläst och översatt till svenska med AI (svenska mått) — granska innan du sparar.'
+              : 'Inläst med AI från webbsidan — granska mängder och steg innan du sparar.',
+        estimatedFields: res.recipe?.estimated_fields ?? [],
       },
     };
   }
@@ -236,27 +253,33 @@ export async function importFromUrl(rawUrl: string): Promise<ImportResult> {
 
 export async function importFromText(
   rawText: string,
-  options?: { forceAi?: boolean }
+  options?: { forceAi?: boolean; translateToSwedish?: boolean }
 ): Promise<ImportResult> {
   const trimmed = rawText.trim();
   if (trimmed.length < 15) {
     throw new Error('Klistra in lite mer recepttext (titel, ingredienser och steg).');
   }
 
+  const translateToSwedish = Boolean(options?.translateToSwedish);
   let aiFallbackReason: string | undefined;
 
   if (isSupabaseConfigured && supabase) {
     try {
-      const res = await invokeEdgeImport({ sourceType: 'text', text: trimmed });
+      const res = await invokeEdgeImport({
+        sourceType: 'text',
+        text: trimmed,
+        translateToSwedish,
+      });
       const draft = mapEdgeResponseToDraft(res);
       return {
         draft,
         meta: {
           method: 'gemini',
           sourceLabel: 'Inklistrad text',
-          message:
-            'Tolkat med AI från din text — kontrollera uppgifterna innan du sparar.',
-          estimatedFields: res.recipe.estimated_fields ?? [],
+          message: translateToSwedish
+            ? 'Tolkat och översatt till svenska med AI (svenska mått) — kontrollera innan du sparar.'
+            : 'Tolkat med AI från din text — kontrollera uppgifterna innan du sparar.',
+          estimatedFields: res.recipe?.estimated_fields ?? [],
         },
       };
     } catch (err) {
@@ -290,8 +313,12 @@ export async function importFromText(
   };
 }
 
-export async function importFromPhoto(file: File): Promise<ImportResult> {
+export async function importFromPhoto(
+  file: File,
+  options?: ImportOptions
+): Promise<ImportResult> {
   const processed = await processRecipeImage(file, { maxEdge: 2048, quality: 0.82 });
+  const translateToSwedish = Boolean(options?.translateToSwedish);
 
   if (isSupabaseConfigured && supabase) {
     try {
@@ -301,6 +328,7 @@ export async function importFromPhoto(file: File): Promise<ImportResult> {
         base64Data,
         mimeType: 'image/jpeg',
         fileName: file.name,
+        translateToSwedish,
       });
       const draft = mapEdgeResponseToDraft(res);
       draft.image_url = processed.dataUrl;
@@ -310,9 +338,10 @@ export async function importFromPhoto(file: File): Promise<ImportResult> {
         meta: {
           method: 'gemini',
           sourceLabel: file.name,
-          message:
-            'Avläst med AI från fotot (EXIF-data borttagen) — granska allt innan du sparar.',
-          estimatedFields: res.recipe.estimated_fields ?? [],
+          message: translateToSwedish
+            ? 'Avläst och översatt till svenska från fotot (EXIF-data borttagen) — granska innan du sparar.'
+            : 'Avläst med AI från fotot (EXIF-data borttagen) — granska allt innan du sparar.',
+          estimatedFields: res.recipe?.estimated_fields ?? [],
         },
       };
     } catch (err) {
@@ -370,12 +399,16 @@ export async function importFromPhoto(file: File): Promise<ImportResult> {
   };
 }
 
-export async function importFromPdf(file: File): Promise<ImportResult> {
+export async function importFromPdf(
+  file: File,
+  options?: ImportOptions
+): Promise<ImportResult> {
   if (!file.name.toLowerCase().endsWith('.pdf') && file.type !== 'application/pdf') {
     throw new Error('Välj en PDF-fil.');
   }
 
   const baseName = file.name.replace(/\.pdf$/i, '');
+  const translateToSwedish = Boolean(options?.translateToSwedish);
 
   if (isSupabaseConfigured && supabase) {
     try {
@@ -385,6 +418,7 @@ export async function importFromPdf(file: File): Promise<ImportResult> {
         base64Data,
         mimeType: 'application/pdf',
         fileName: file.name,
+        translateToSwedish,
       });
       const draft = mapEdgeResponseToDraft(res);
       return {
@@ -392,9 +426,10 @@ export async function importFromPdf(file: File): Promise<ImportResult> {
         meta: {
           method: 'gemini',
           sourceLabel: file.name,
-          message:
-            'Avläst med AI från PDF — granska mängder och steg innan du sparar.',
-          estimatedFields: res.recipe.estimated_fields ?? [],
+          message: translateToSwedish
+            ? 'Avläst och översatt till svenska från PDF — granska mängder och steg innan du sparar.'
+            : 'Avläst med AI från PDF — granska mängder och steg innan du sparar.',
+          estimatedFields: res.recipe?.estimated_fields ?? [],
         },
       };
     } catch (err) {
@@ -448,4 +483,110 @@ export async function importFromPdf(file: File): Promise<ImportResult> {
       estimatedFields: [],
     },
   };
+}
+
+const MAX_VIDEO_BYTES = 18 * 1024 * 1024;
+
+export async function importFromVideo(
+  file: File,
+  options?: ImportOptions
+): Promise<ImportResult> {
+  if (
+    !file.type.startsWith('video/') &&
+    !/\.(mp4|mov|m4v|webm)$/i.test(file.name)
+  ) {
+    throw new Error('Välj en videofil (t.ex. MP4 eller MOV).');
+  }
+  if (file.size > MAX_VIDEO_BYTES) {
+    const sizeMb = (file.size / (1024 * 1024)).toFixed(1).replace('.', ',');
+    throw new Error(
+      `Videon är ${sizeMb} MB (max 18 MB). Klipp ner den eller välj en kortare skärminspelning/Reel.`
+    );
+  }
+  if (!isSupabaseConfigured || !supabase) {
+    throw new Error(
+      'Video/Reel-import kräver att Supabase + GEMINI_API_KEY är kopplat.'
+    );
+  }
+
+  const translateToSwedish = Boolean(options?.translateToSwedish);
+  const [thumbnail, base64Data] = await Promise.all([
+    extractVideoThumbnail(file),
+    readFileAsBase64(file),
+  ]);
+
+  const res = await invokeEdgeImport({
+    sourceType: 'video',
+    base64Data,
+    mimeType: file.type || 'video/mp4',
+    fileName: file.name,
+    translateToSwedish,
+  });
+
+  const draft = mapEdgeResponseToDraft(res);
+  if (thumbnail) {
+    draft.image_url = thumbnail.dataUrl;
+    draft.imageFile = thumbnail.blob;
+  }
+
+  return {
+    draft,
+    meta: {
+      method: 'gemini',
+      sourceLabel: file.name,
+      message: translateToSwedish
+        ? 'Avläst från videon och översatt till svenska med AI — kontrollera mängder och tider innan du sparar.'
+        : 'Avläst med AI från videon — kontrollera mängder och tider innan du sparar.',
+      estimatedFields: res.recipe?.estimated_fields ?? [],
+    },
+  };
+}
+
+export async function suggestFridgeRecipesWithAi(
+  fridgeItems: string[]
+): Promise<RecipeDraft[]> {
+  if (!isSupabaseConfigured || !supabase) {
+    throw new Error(
+      'AI-förslag kräver att Supabase + GEMINI_API_KEY är kopplat.'
+    );
+  }
+  const cleaned = fridgeItems.map((item) => item.trim()).filter(Boolean);
+  if (cleaned.length === 0) {
+    throw new Error('Lägg till minst en råvara först.');
+  }
+
+  const { data, error } = await supabase.functions.invoke<EdgeImportResponse>(
+    'import-recipe',
+    {
+      body: { sourceType: 'fridge', fridgeItems: cleaned },
+    }
+  );
+
+  if (error) {
+    let detailedMessage: string | undefined;
+    const ctx = (error as { context?: unknown }).context;
+    if (ctx instanceof Response) {
+      try {
+        const parsed = (await ctx.clone().json()) as { error?: string };
+        if (parsed?.error) detailedMessage = parsed.error;
+      } catch {
+        // Ignorera om svaret inte är JSON
+      }
+    }
+    throw new Error(
+      detailedMessage || error.message || 'Kunde inte hämta AI-förslag just nu.'
+    );
+  }
+
+  if (!data || data.error || !Array.isArray(data.suggestions)) {
+    throw new Error(data?.error || 'Inga receptförslag kom tillbaka.');
+  }
+
+  return data.suggestions.map((recipe) =>
+    mapEdgeResponseToDraft({
+      usedAi: true,
+      method: 'gemini',
+      recipe,
+    })
+  );
 }

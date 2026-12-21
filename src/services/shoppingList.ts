@@ -1,7 +1,7 @@
 import { normalizeItemKey, type ShoppingMergePlan } from '@/lib/shoppingMerge';
 import { isSupabaseConfigured, supabase } from '@/services/supabase';
 import {
-  SHOPPING_AISLES,
+  normalizeShoppingAisle,
   type ShoppingAisle,
   type ShoppingItem,
 } from '@/types/shopping';
@@ -33,16 +33,14 @@ interface RawShoppingRow {
   updated_at: string;
 }
 
-function isValidAisle(aisle: string): aisle is ShoppingAisle {
-  return (SHOPPING_AISLES as readonly string[]).includes(aisle);
-}
-
 function readLocalItems(): ShoppingItem[] {
   try {
     const raw = window.localStorage.getItem(LOCAL_SHOPPING_KEY);
     if (!raw) return [];
     const parsed = JSON.parse(raw) as ShoppingItem[];
-    return Array.isArray(parsed) ? parsed : [];
+    return Array.isArray(parsed)
+      ? parsed.map((it) => ({ ...it, aisle: normalizeShoppingAisle(it.aisle) }))
+      : [];
   } catch {
     return [];
   }
@@ -94,9 +92,7 @@ export async function fetchShoppingList(): Promise<{
 
   const aisleCache: Record<string, ShoppingAisle> = {};
   for (const c of (cacheRes.data ?? []) as AisleCacheRow[]) {
-    if (isValidAisle(c.aisle)) {
-      aisleCache[c.item_normalized] = c.aisle;
-    }
+    aisleCache[c.item_normalized] = normalizeShoppingAisle(c.aisle);
   }
 
   const items: ShoppingItem[] = ((itemsRes.data ?? []) as RawShoppingRow[]).map(
@@ -105,7 +101,7 @@ export async function fetchShoppingList(): Promise<{
       item: row.item,
       quantity: row.quantity !== null ? Number(row.quantity) : null,
       unit: row.unit,
-      aisle: isValidAisle(row.aisle) ? row.aisle : 'Övrigt',
+      aisle: normalizeShoppingAisle(row.aisle),
       checked: Boolean(row.checked),
       checked_by_email: row.checked_by
         ? emailByUserId.get(row.checked_by) ?? null

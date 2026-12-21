@@ -34,11 +34,13 @@ interface ShoppingListContextValue {
   realtimeStatus: RealtimeStatus;
   addQuickItem: (rawText: string) => Promise<void>;
   addRecipeIngredients: (recipe: Recipe, servings: number) => Promise<number>;
+  addSelectedShoppingInputs: (inputs: NewShoppingItemInput[]) => Promise<number>;
   addMultipleRecipesIngredients: (
     itemsToAdd: Array<{ recipe: Recipe; servings: number }>
   ) => Promise<{ itemCount: number; recipeCount: number }>;
   toggleItem: (id: string) => Promise<void>;
   removeItem: (id: string) => Promise<void>;
+  removeShoppingItemsByIds: (ids: string[]) => Promise<void>;
   clearChecked: () => Promise<void>;
   removeRecipeFromList: (recipeId: string) => Promise<void>;
   refresh: () => Promise<void>;
@@ -127,6 +129,17 @@ export function ShoppingListProvider({ children }: { children: React.ReactNode }
     [aisleCache, items, loadData, member?.email]
   );
 
+  const addSelectedShoppingInputs = useCallback(
+    async (inputs: NewShoppingItemInput[]): Promise<number> => {
+      if (inputs.length === 0) return 0;
+      const plan = planShoppingMerge(items, inputs, aisleCache);
+      await applyShoppingMergeToStore(plan, member?.email ?? null);
+      await loadData(true);
+      return inputs.length;
+    },
+    [aisleCache, items, loadData, member?.email]
+  );
+
   const addRecipeIngredients = useCallback(
     async (recipe: Recipe, servings: number): Promise<number> => {
       const incoming: NewShoppingItemInput[] = recipe.ingredients.map((ing) => {
@@ -140,12 +153,9 @@ export function ShoppingListProvider({ children }: { children: React.ReactNode }
         };
       });
 
-      const plan = planShoppingMerge(items, incoming, aisleCache);
-      await applyShoppingMergeToStore(plan, member?.email ?? null);
-      await loadData(true);
-      return incoming.length;
+      return addSelectedShoppingInputs(incoming);
     },
-    [aisleCache, items, loadData, member?.email]
+    [addSelectedShoppingInputs]
   );
 
   const addMultipleRecipesIngredients = useCallback(
@@ -221,6 +231,13 @@ export function ShoppingListProvider({ children }: { children: React.ReactNode }
     []
   );
 
+  const removeShoppingItemsByIds = useCallback(async (ids: string[]) => {
+    if (ids.length === 0) return;
+    const idSet = new Set(ids);
+    setItems((prev) => prev.filter((it) => !idSet.has(it.id)));
+    await deleteShoppingItems(ids);
+  }, []);
+
   const clearChecked = useCallback(async () => {
     const checkedIds = items.filter((it) => it.checked).map((it) => it.id);
     if (checkedIds.length === 0) return;
@@ -253,9 +270,11 @@ export function ShoppingListProvider({ children }: { children: React.ReactNode }
         realtimeStatus,
         addQuickItem,
         addRecipeIngredients,
+        addSelectedShoppingInputs,
         addMultipleRecipesIngredients,
         toggleItem,
         removeItem,
+        removeShoppingItemsByIds,
         clearChecked,
         removeRecipeFromList,
         refresh,

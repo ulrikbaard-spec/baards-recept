@@ -1,11 +1,20 @@
 import { formatShoppingItemLine } from '@/lib/shoppingMerge';
-import { SHOPPING_AISLES, type ShoppingItem } from '@/types/shopping';
+import {
+  SHOPPING_AISLES,
+  type ShoppingAisle,
+  type ShoppingItem,
+} from '@/types/shopping';
 
 export const DEFAULT_OURGROCERIES_LIST_NAME = 'Handla';
 
 export interface OurGroceriesList {
   id: string;
   name: string;
+}
+
+export interface OurGroceriesPayloadItem {
+  value: string;
+  category: ShoppingAisle;
 }
 
 export function resolveTargetOurGroceriesList(
@@ -31,18 +40,24 @@ export function resolveTargetOurGroceriesList(
   return lists[0];
 }
 
-export function buildOurGroceriesItemLines(items: ShoppingItem[]): string[] {
+export function buildOurGroceriesPayloadItems(
+  items: ShoppingItem[]
+): OurGroceriesPayloadItem[] {
   const unchecked = items.filter((it) => !it.checked);
-  const lines: string[] = [];
+  const out: OurGroceriesPayloadItem[] = [];
 
   for (const aisle of SHOPPING_AISLES) {
     for (const item of unchecked) {
       if (item.aisle === aisle) {
-        const line = formatShoppingItemLine(item).trim();
-        if (line) lines.push(line);
+        const value = formatShoppingItemLine(item).trim();
+        if (value) out.push({ value, category: aisle });
       }
     }
   }
 
-  return lines;
+  return out;
+}
+
+export function buildOurGroceriesItemLines(items: ShoppingItem[]): string[] {
+  return buildOurGroceriesPayloadItems(items).map((entry) => entry.value);
 }

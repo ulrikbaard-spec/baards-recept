@@ -6,6 +6,8 @@ import {
   ChevronRight,
   ClipboardPaste,
   FileText,
+  Film,
+  Languages,
   Link2,
   PenLine,
   Sparkles,
@@ -22,7 +24,18 @@ import {
   importFromPhoto,
   importFromText,
   importFromUrl,
+  importFromVideo,
 } from '@/services/importRecipe';
+
+const TRANSLATE_STORAGE_KEY = 'baards_import_translate_sv_v1';
+
+function readTranslatePreference(): boolean {
+  try {
+    return window.localStorage.getItem(TRANSLATE_STORAGE_KEY) === '1';
+  } catch {
+    return false;
+  }
+}
 
 const SAMPLE_PASTED_RECIPE = `Krämig morotssoppa med ingefära
 4 portioner
@@ -50,12 +63,25 @@ export function ImportPage() {
   const [textInput, setTextInput] = useState('');
   const [busyLabel, setBusyLabel] = useState<string | null>(null);
   const [pastingPhoto, setPastingPhoto] = useState(false);
+  const [translateToSwedish, setTranslateToSwedish] = useState<boolean>(() =>
+    readTranslatePreference()
+  );
   const [error, setError] = useState<string | null>(null);
   const cancelledRef = useRef(false);
 
   const photoInputRef = useRef<HTMLInputElement>(null);
   const pdfInputRef = useRef<HTMLInputElement>(null);
+  const videoInputRef = useRef<HTMLInputElement>(null);
   const textAreaRef = useRef<HTMLTextAreaElement>(null);
+
+  const toggleTranslatePreference = (checked: boolean) => {
+    setTranslateToSwedish(checked);
+    try {
+      window.localStorage.setItem(TRANSLATE_STORAGE_KEY, checked ? '1' : '0');
+    } catch {
+      // Ignorera lagringsfel
+    }
+  };
 
   const openPasteTextPanel = () => {
     setError(null);
@@ -106,18 +132,22 @@ export function ImportPage() {
       const file = extractImageFromClipboardData(e.clipboardData);
       if (!file) return;
       e.preventDefault();
-      void runImport('Inklistrad bild', () => importFromPhoto(file));
+      void runImport('Inklistrad bild', () =>
+        importFromPhoto(file, { translateToSwedish })
+      );
     };
     window.addEventListener('paste', onWindowPaste);
     return () => window.removeEventListener('paste', onWindowPaste);
-  }, [busyLabel, runImport]);
+  }, [busyLabel, runImport, translateToSwedish]);
 
   const handlePastePhotoButton = async () => {
     setError(null);
     setPastingPhoto(true);
     try {
       const file = await readImageFromClipboard();
-      void runImport('Inklistrad bild', () => importFromPhoto(file));
+      void runImport('Inklistrad bild', () =>
+        importFromPhoto(file, { translateToSwedish })
+      );
     } catch (err) {
       setError(
         err instanceof Error ? err.message : 'Kunde inte läsa bild från urklipp.'
@@ -129,26 +159,41 @@ export function ImportPage() {
 
   const handleUrlSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    void runImport(urlInput.trim() || 'Webblänk', () => importFromUrl(urlInput));
+    void runImport(urlInput.trim() || 'Webblänk', () =>
+      importFromUrl(urlInput, { translateToSwedish })
+    );
   };
 
   const handleTextSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    void runImport('Inklistrad text', () => importFromText(textInput));
+    void runImport('Inklistrad text', () =>
+      importFromText(textInput, { translateToSwedish })
+    );
   };
 
   const handlePhotoChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     e.target.value = '';
     if (!file) return;
-    void runImport(file.name, () => importFromPhoto(file));
+    void runImport(file.name, () =>
+      importFromPhoto(file, { translateToSwedish })
+    );
   };
 
   const handlePdfChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     e.target.value = '';
     if (!file) return;
-    void runImport(file.name, () => importFromPdf(file));
+    void runImport(file.name, () => importFromPdf(file, { translateToSwedish }));
+  };
+
+  const handleVideoChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    void runImport(file.name, () =>
+      importFromVideo(file, { translateToSwedish })
+    );
   };
 
   if (busyLabel) {
@@ -207,8 +252,22 @@ export function ImportPage() {
         Importera
       </h1>
       <p className="mt-1.5 text-[17px] text-[var(--muted)]">
-        Lägg till ett recept via länk, foto, PDF, text eller för hand.
+        Lägg till ett recept via länk, foto, video/reel, PDF, text eller för hand.
       </p>
+
+      <label className="linne-shadow mt-4 flex cursor-pointer items-center gap-3 rounded-[18px] bg-[var(--surface)] px-4 py-3 text-[14px] text-[var(--ink)]">
+        <input
+          type="checkbox"
+          checked={translateToSwedish}
+          onChange={(e) => toggleTranslatePreference(e.target.checked)}
+          className="h-5 w-5 shrink-0 rounded accent-[var(--acc)]"
+        />
+        <Languages size={18} className="shrink-0 text-[var(--acc-text)]" />
+        <span className="min-w-0 flex-1 leading-snug font-medium">
+          Översätt utländska recept till svenska & gör om cups/oz/°F till dl/g/°C
+          direkt
+        </span>
+      </label>
 
       {error && (
         <div
@@ -250,6 +309,13 @@ export function ImportPage() {
         type="file"
         accept="application/pdf,.pdf"
         onChange={handlePdfChange}
+        className="hidden"
+      />
+      <input
+        ref={videoInputRef}
+        type="file"
+        accept="video/*,.mp4,.mov"
+        onChange={handleVideoChange}
         className="hidden"
       />
 
@@ -348,7 +414,9 @@ export function ImportPage() {
 
               <PasteImageTarget
                 onImagePasted={(file) =>
-                  void runImport('Inklistrad bild', () => importFromPhoto(file))
+                  void runImport('Inklistrad bild', () =>
+                    importFromPhoto(file, { translateToSwedish })
+                  )
                 }
                 onNoImage={() =>
                   setError(
@@ -359,6 +427,25 @@ export function ImportPage() {
             </div>
           )}
         </div>
+
+        <button
+          type="button"
+          onClick={() => videoInputRef.current?.click()}
+          className="linne-shadow flex items-center gap-3.5 rounded-[20px] bg-[var(--surface)] p-3.5 text-left transition-colors hover:bg-[var(--surface2)]/40"
+        >
+          <span className="flex h-[52px] w-[52px] shrink-0 items-center justify-center rounded-2xl bg-[var(--surface2)] text-[var(--ink)]">
+            <Film size={23} strokeWidth={1.8} />
+          </span>
+          <span className="min-w-0 flex-1">
+            <span className="block text-[17px] font-bold text-[var(--ink)]">
+              Video / Reel
+            </span>
+            <span className="mt-0.5 block text-[14px] leading-snug text-[var(--muted)]">
+              Ladda upp en sparad Reel eller skärminspelning (max 18 MB) — AI lyssnar och läser texten
+            </span>
+          </span>
+          <ChevronRight size={18} className="shrink-0 text-[var(--muted)]" />
+        </button>
 
         <button
           type="button"

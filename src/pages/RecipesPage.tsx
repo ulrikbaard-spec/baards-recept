@@ -6,11 +6,13 @@ import {
   ChevronDown,
   Clock,
   Plus,
+  Refrigerator,
   Search,
   SlidersHorizontal,
   Star,
   X,
 } from 'lucide-react';
+import { FridgeSearchModal } from '@/components/FridgeSearchModal';
 import { FAMILY_NAME, RECIPE_CATEGORIES, type RecipeCategory } from '@/config/family';
 import { useAuth } from '@/hooks/useAuth';
 import { useCollections } from '@/hooks/useCollections';
@@ -60,6 +62,7 @@ export function RecipesPage() {
   const [selectedCollectionId, setSelectedCollectionId] = useState<string | null>(null);
   const [sortBy, setSortBy] = useState<RecipeSortOption>('newest');
   const [filterOpen, setFilterOpen] = useState(false);
+  const [fridgeOpen, setFridgeOpen] = useState(false);
   const [triedFilter, setTriedFilter] = useState<TriedFilterOption>('all');
   const [minRating, setMinRating] = useState<number | null>(null);
   const [selectedTags, setSelectedTags] = useState<string[]>([]);
@@ -351,6 +354,15 @@ export function RecipesPage() {
             </select>
           </div>
 
+          <button
+            type="button"
+            onClick={() => setFridgeOpen(true)}
+            className="inline-flex h-9 items-center gap-1.5 rounded-full border border-[var(--line2)] bg-[var(--surface)] px-3 text-[13px] font-bold text-[var(--ink)] transition-colors hover:bg-[var(--surface2)]"
+          >
+            <Refrigerator size={14} className="text-[var(--acc-text)]" />
+            Töm kylen
+          </button>
+
           <Link
             to="/recept/nytt"
             className="inline-flex h-9 items-center gap-1 rounded-full bg-[var(--acc-soft)] px-3.5 text-[13px] font-bold text-[var(--acc-text)] transition-opacity hover:opacity-90"
@@ -463,6 +475,10 @@ export function RecipesPage() {
           )}
         </div>
       ) : null}
+
+      {fridgeOpen && (
+        <FridgeSearchModal onClose={() => setFridgeOpen(false)} />
+      )}
     </div>
   );
 }

@@ -4,15 +4,22 @@ import {
 } from '@/lib/ourGroceries';
 import { isSupabaseConfigured, supabase } from '@/services/supabase';
 
+export interface OurGroceriesSendItemInput {
+  value: string;
+  category?: string | null;
+}
+
 interface EdgeListsResponse {
   configured?: boolean;
   defaultListName?: string;
   lists?: OurGroceriesList[];
+  categories?: string[];
   error?: string;
 }
 
 interface EdgeSendResponse {
   addedCount: number;
+  categorizedCount?: number;
   listId: string;
   listName: string;
   lists: OurGroceriesList[];
@@ -48,12 +55,14 @@ async function extractEdgeErrorPayload(error: unknown): Promise<{
 export async function fetchOurGroceriesLists(): Promise<{
   configured: boolean;
   lists: OurGroceriesList[];
+  categories: string[];
   error?: string;
 }> {
   if (!isSupabaseConfigured || !supabase) {
     return {
       configured: false,
       lists: [],
+      categories: [],
       error: 'Supabase krävs för direktkoppling till OurGroceries.',
     };
   }
@@ -70,6 +79,7 @@ export async function fetchOurGroceriesLists(): Promise<{
     return {
       configured: parsed.configured ?? false,
       lists: [],
+      categories: [],
       error: parsed.message,
     };
   }
@@ -78,6 +88,7 @@ export async function fetchOurGroceriesLists(): Promise<{
     return {
       configured: data?.configured ?? false,
       lists: data?.lists ?? [],
+      categories: data?.categories ?? [],
       error: data?.error,
     };
   }
@@ -85,15 +96,17 @@ export async function fetchOurGroceriesLists(): Promise<{
   return {
     configured: Boolean(data.configured ?? true),
     lists: Array.isArray(data.lists) ? data.lists : [],
+    categories: Array.isArray(data.categories) ? data.categories : [],
   };
 }
 
 export async function sendToOurGroceries(params: {
-  items: string[];
+  items: Array<string | OurGroceriesSendItemInput>;
   listId?: string;
   listName?: string;
 }): Promise<{
   addedCount: number;
+  categorizedCount: number;
   listId: string;
   listName: string;
   lists: OurGroceriesList[];
@@ -125,6 +138,7 @@ export async function sendToOurGroceries(params: {
 
   return {
     addedCount: data.addedCount,
+    categorizedCount: Number(data.categorizedCount ?? 0),
     listId: data.listId,
     listName: data.listName,
     lists: Array.isArray(data.lists) ? data.lists : [],

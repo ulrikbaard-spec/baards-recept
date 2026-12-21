@@ -23,6 +23,10 @@ import {
 } from 'lucide-react';
 import { CookModeOverlay } from '@/components/CookModeOverlay';
 import {
+  ShoppingPickerModal,
+  type ShoppingCandidate,
+} from '@/components/ShoppingPickerModal';
+import {
   ALLOWED_MEMBERS,
   FAMILY_NAME,
   getFamilyMemberByEmail,
@@ -34,6 +38,8 @@ import { usePreferences } from '@/hooks/usePreferences';
 import { useRecipes } from '@/hooks/useRecipes';
 import { useShoppingList } from '@/hooks/useShoppingList';
 import { getIsoWeekNumber, getWeekDays } from '@/lib/mealPlan';
+import { isPantryStaple, readPantryStaples } from '@/lib/pantry';
+import { scaleIngredient } from '@/lib/scaling';
 import {
   buildCookedAtIsoFromDate,
   formatRatingSv,
@@ -87,7 +93,7 @@ export function RecipeDetailPage() {
     toggleRecipeInCollection,
     getCollectionsForRecipe,
   } = useCollections();
-  const { addRecipeIngredients } = useShoppingList();
+  const { addSelectedShoppingInputs } = useShoppingList();
   const {
     weekStart,
     wishes,
@@ -131,6 +137,7 @@ export function RecipeDetailPage() {
   const [historyExpanded, setHistoryExpanded] = useState(false);
   const [deletingLogId, setDeletingLogId] = useState<string | null>(null);
   const [cookModeOpen, setCookModeOpen] = useState(false);
+  const [shoppingPickerOpen, setShoppingPickerOpen] = useState(false);
 
   const recipeCollections = id ? getCollectionsForRecipe(id) : [];
 
@@ -834,22 +841,7 @@ export function RecipeDetailPage() {
             <button
               type="button"
               disabled={addingToList}
-              onClick={() => {
-                setAddingToList(true);
-                void addRecipeIngredients(recipe, targetServings)
-                  .then((count) => {
-                    setAddedToListCount(count);
-                    setTimeout(() => setAddedToListCount(null), 4000);
-                  })
-                  .catch((err) =>
-                    setStateError(
-                      err instanceof Error
-                        ? err.message
-                        : 'Kunde inte lägga till i inköpslistan.'
-                    )
-                  )
-                  .finally(() => setAddingToList(false));
-              }}
+              onClick={() => setShoppingPickerOpen(true)}
               className="flex h-[52px] w-full items-center justify-center gap-2 rounded-full bg-[var(--acc)] text-[16px] font-semibold text-[var(--acc-ink)] transition-opacity hover:opacity-95 disabled:opacity-60"
             >
               <ShoppingBag size={18} />
@@ -1281,6 +1273,78 @@ export function RecipeDetailPage() {
           )}
         </div>
       </div>
+
+      {shoppingPickerOpen &&
+        (() => {
+          const staples = readPantryStaples();
+          const candidates: ShoppingCandidate[] = activeIngredients.map((ing) => {
+            const fmt = formatScaledIngredient(
+              ing,
+              recipe.servings,
+              targetServings,
+              unitSystem
+            );
+            const amountText = [
+              fmt.amountText ? `${fmt.approx ? '≈' : ''}${fmt.amountText}` : '',
+              fmt.unitText,
+            ]
+              .filter(Boolean)
+              .join(' ');
+            return {
+              key: ing.id,
+              item: ing.item,
+              amountText,
+              isPantry: isPantryStaple(ing.item, staples),
+            };
+          });
+
+          return (
+            <ShoppingPickerModal
+              title="Lägg till i inköpslista"
+              subtitle={
+                showTranslated && translation
+                  ? `${displayTitle} (svensk översättning) · ${targetServings} port`
+                  : `${displayTitle} · ${targetServings} port`
+              }
+              candidates={candidates}
+              busy={addingToList}
+              onClose={() => setShoppingPickerOpen(false)}
+              onConfirm={(selectedKeys) => {
+                const inputs = activeIngredients
+                  .filter((ing) => selectedKeys.has(ing.id))
+                  .map((ing) => {
+                    const scaled = scaleIngredient(
+                      ing,
+                      recipe.servings,
+                      targetServings
+                    );
+                    return {
+                      item: ing.item,
+                      quantity: scaled.quantity,
+                      unit: ing.unit,
+                      recipe_id: recipe.id,
+                      recipe_title: displayTitle,
+                    };
+                  });
+                setAddingToList(true);
+                void addSelectedShoppingInputs(inputs)
+                  .then((count) => {
+                    setShoppingPickerOpen(false);
+                    setAddedToListCount(count);
+                    setTimeout(() => setAddedToListCount(null), 4000);
+                  })
+                  .catch((err) =>
+                    setStateError(
+                      err instanceof Error
+                        ? err.message
+                        : 'Kunde inte lägga till i inköpslistan.'
+                    )
+                  )
+                  .finally(() => setAddingToList(false));
+              }}
+            />
+          );
+        })()}
 
       {cookModeOpen && (
         <CookModeOverlay

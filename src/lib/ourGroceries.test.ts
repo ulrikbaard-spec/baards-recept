@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   buildOurGroceriesItemLines,
+  buildOurGroceriesPayloadItems,
   DEFAULT_OURGROCERIES_LIST_NAME,
   resolveTargetOurGroceriesList,
 } from '@/lib/ourGroceries';
@@ -39,15 +40,15 @@ describe('resolveTargetOurGroceriesList', () => {
   });
 });
 
-describe('buildOurGroceriesItemLines', () => {
-  it('excludes checked items and orders unchecked lines by aisle', () => {
+describe('buildOurGroceriesItemLines & payload items', () => {
+  it('excludes checked items and orders unchecked items by OurGroceries categories', () => {
     const items: ShoppingItem[] = [
       {
         id: '1',
         item: 'vispgrädde',
         quantity: 3,
         unit: 'dl',
-        aisle: 'Mejeri',
+        aisle: '9 Mejeri',
         checked: false,
         checked_by_email: null,
         added_by_email: null,
@@ -61,7 +62,7 @@ describe('buildOurGroceriesItemLines', () => {
         item: 'gul lök',
         quantity: 2,
         unit: 'st',
-        aisle: 'Grönsaker & Frukt',
+        aisle: '7 Frukt o Grönsaker',
         checked: false,
         checked_by_email: null,
         added_by_email: null,
@@ -75,7 +76,7 @@ describe('buildOurGroceriesItemLines', () => {
         item: 'salt',
         quantity: 1,
         unit: 'tsk',
-        aisle: 'Kryddor',
+        aisle: '5 Kryddor',
         checked: true,
         checked_by_email: 'ulrik@baard.se',
         added_by_email: null,
@@ -86,6 +87,10 @@ describe('buildOurGroceriesItemLines', () => {
       },
     ];
 
+    expect(buildOurGroceriesPayloadItems(items)).toEqual([
+      { value: '2 st gul lök', category: '7 Frukt o Grönsaker' },
+      { value: '3 dl vispgrädde', category: '9 Mejeri' },
+    ]);
     expect(buildOurGroceriesItemLines(items)).toEqual([
       '2 st gul lök',
       '3 dl vispgrädde',
