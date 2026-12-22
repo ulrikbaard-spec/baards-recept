@@ -90,4 +90,45 @@ describe('unit conversion (metric & us)', () => {
     expect(scaledUs.approx).toBe(true);
     expect(scaledUs.amountText).toBe('1¾');
   });
+
+  it('konverterar utskrivna och plurala engelska måttenheter i metriskt läge', () => {
+    const tbspPlural = convertAmount(2, 'tablespoons', 'metric');
+    expect(tbspPlural.unit).toBe('msk');
+    expect(tbspPlural.approx).toBe(true);
+    expect(formatQuantity(tbspPlural.quantity)).toBe('2');
+
+    const tspPlural = convertAmount(2, 'teaspoons', 'metric');
+    expect(tspPlural.unit).toBe('tsk');
+    expect(tspPlural.approx).toBe(true);
+    expect(formatQuantity(tspPlural.quantity)).toBe('2');
+
+    const threeTsp = convertAmount(3, 'teaspoons', 'metric');
+    expect(threeTsp.unit).toBe('msk');
+    expect(threeTsp.approx).toBe(true);
+    expect(formatQuantity(threeTsp.quantity)).toBe('1');
+
+    const tbspDot = convertAmount(1, 'tbsp.', 'metric');
+    expect(tbspDot.unit).toBe('msk');
+    expect(tbspDot.approx).toBe(true);
+
+    const ozPlural = convertAmount(4, 'ounces', 'metric');
+    expect(ozPlural.unit).toBe('g');
+    expect(ozPlural.quantity).toBeCloseTo(113.4, 1);
+
+    const lbPlural = convertAmount(2, 'pounds', 'metric');
+    expect(lbPlural.unit).toBe('g');
+    expect(lbPlural.quantity).toBeCloseTo(907.2, 1);
+
+    const pints = convertAmount(1, 'pint', 'metric');
+    expect(pints.unit).toBe('dl');
+    expect(pints.quantity).toBeCloseTo(4.73, 2);
+
+    const quarts = convertAmount(1, 'quart', 'metric');
+    expect(quarts.unit).toBe('dl');
+    expect(quarts.quantity).toBeCloseTo(9.46, 2);
+
+    const flOz = convertAmount(2, 'fl. oz.', 'metric');
+    expect(flOz.unit).toBe('dl');
+    expect(flOz.quantity).toBeCloseTo(0.59, 2);
+  });
 });

@@ -57,17 +57,42 @@ export const INGREDIENT_DENSITIES_G_PER_DL: Record<string, number> = {
 
 const VOLUME_TO_ML: Record<string, number> = {
   krm: 1,
+  kryddmått: 1,
   tsk: 5,
+  tesked: 5,
+  teskedar: 5,
   msk: 15,
+  matsked: 15,
+  matskedar: 15,
   ml: 1,
+  milliliter: 1,
   cl: 10,
+  centiliter: 10,
   dl: 100,
+  deciliter: 100,
   l: 1000,
+  liter: 1000,
+  liters: 1000,
   tsp: 4.92892,
+  teaspoon: 4.92892,
+  teaspoons: 4.92892,
   tbsp: 14.7868,
+  tbs: 14.7868,
+  tablespoon: 14.7868,
+  tablespoons: 14.7868,
   'fl oz': 29.5735,
+  'fl. oz': 29.5735,
+  'fluid oz': 29.5735,
+  'fluid ounce': 29.5735,
+  'fluid ounces': 29.5735,
   cup: 236.588,
   cups: 236.588,
+  pt: 473.176,
+  pint: 473.176,
+  pints: 473.176,
+  qt: 946.353,
+  quart: 946.353,
+  quarts: 946.353,
 };
 
 const WEIGHT_TO_G: Record<string, number> = {
@@ -76,18 +101,76 @@ const WEIGHT_TO_G: Record<string, number> = {
   hg: 100,
   kg: 1000,
   oz: 28.3495,
+  ounce: 28.3495,
+  ounces: 28.3495,
   lb: 453.592,
   lbs: 453.592,
+  pound: 453.592,
+  pounds: 453.592,
 };
 
-const METRIC_UNITS = new Set(['krm', 'tsk', 'msk', 'ml', 'cl', 'dl', 'l', 'g', 'gram', 'hg', 'kg']);
-const US_UNITS = new Set(['tsp', 'tbsp', 'fl oz', 'cup', 'cups', 'oz', 'lb', 'lbs']);
+const METRIC_UNITS = new Set([
+  'krm',
+  'kryddmått',
+  'tsk',
+  'tesked',
+  'teskedar',
+  'msk',
+  'matsked',
+  'matskedar',
+  'ml',
+  'milliliter',
+  'cl',
+  'centiliter',
+  'dl',
+  'deciliter',
+  'l',
+  'liter',
+  'liters',
+  'g',
+  'gram',
+  'hg',
+  'kg',
+]);
+const US_UNITS = new Set([
+  'tsp',
+  'teaspoon',
+  'teaspoons',
+  'tbsp',
+  'tbs',
+  'tablespoon',
+  'tablespoons',
+  'fl oz',
+  'fl. oz',
+  'fluid oz',
+  'fluid ounce',
+  'fluid ounces',
+  'cup',
+  'cups',
+  'pt',
+  'pint',
+  'pints',
+  'qt',
+  'quart',
+  'quarts',
+  'oz',
+  'ounce',
+  'ounces',
+  'lb',
+  'lbs',
+  'pound',
+  'pounds',
+]);
+
+function normalizeUnitKey(unit: string | null | undefined): string {
+  return (unit ?? '').trim().toLowerCase().replace(/\.+$/, '').replace(/\s+/g, ' ');
+}
 
 function formatMetricVolume(ml: number): { quantity: number; unit: string } {
   if (ml >= 1000) return { quantity: ml / 1000, unit: 'l' };
   if (ml >= 50) return { quantity: ml / 100, unit: 'dl' };
-  if (ml >= 15) return { quantity: ml / 15, unit: 'msk' };
-  if (ml >= 5) return { quantity: ml / 5, unit: 'tsk' };
+  if (ml >= 14.5) return { quantity: ml / 15, unit: 'msk' };
+  if (ml >= 4.5) return { quantity: ml / 5, unit: 'tsk' };
   return { quantity: ml, unit: 'krm' };
 }
 
@@ -116,7 +199,7 @@ export function convertAmount(
   targetSystem: UnitSystem
 ): { quantity: number; unit: string; approx: boolean } {
   const rawUnit = (unit ?? '').trim();
-  const key = rawUnit.toLowerCase();
+  const key = normalizeUnitKey(rawUnit);
 
   if (!key) {
     return { quantity, unit: '', approx: false };
@@ -159,7 +242,7 @@ export function convertVolumeToWeight(
   unit: string,
   item: string
 ): { quantity: number; unit: 'g'; approx: true } | null {
-  const unitKey = unit.trim().toLowerCase();
+  const unitKey = normalizeUnitKey(unit);
   if (!(unitKey in VOLUME_TO_ML)) return null;
 
   const itemKey = item.trim().toLowerCase();

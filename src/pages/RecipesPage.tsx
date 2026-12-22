@@ -23,6 +23,7 @@ import {
   formatRatingSv,
   formatRelativeCookedDate,
 } from '@/lib/recipeMeta';
+import { normalizeTags } from '@/lib/recipeTools';
 import type { RecipeSortOption, TriedFilterOption } from '@/types/recipe';
 
 const SORT_LABELS: Record<RecipeSortOption, string> = {
@@ -68,13 +69,11 @@ export function RecipesPage() {
   const [selectedTags, setSelectedTags] = useState<string[]>([]);
 
   const allTags = useMemo(() => {
-    const set = new Set<string>();
+    const collected: string[] = [];
     for (const r of recipes) {
-      for (const tag of r.tags) {
-        if (tag.trim()) set.add(tag.trim());
-      }
+      collected.push(...r.tags);
     }
-    return [...set].sort((a, b) => a.localeCompare(b, 'sv'));
+    return normalizeTags(collected).sort((a, b) => a.localeCompare(b, 'sv'));
   }, [recipes]);
 
   const activeFilterCount =

@@ -45,6 +45,23 @@ export function formatCookLogDateSv(isoDate: string): string {
   return `${day} ${month} ${year}`;
 }
 
+export function normalizeTag(raw: string): string {
+  return raw.trim().replace(/\s+/g, ' ').toLocaleLowerCase('sv-SE');
+}
+
+export function normalizeTags(tags: readonly string[]): string[] {
+  const seen = new Set<string>();
+  const result: string[] = [];
+  for (const tag of tags) {
+    if (typeof tag !== 'string') continue;
+    const cleaned = normalizeTag(tag);
+    if (!cleaned || seen.has(cleaned)) continue;
+    seen.add(cleaned);
+    result.push(cleaned);
+  }
+  return result;
+}
+
 export function formatRecipeShareText(params: {
   title: string;
   servings: number;
@@ -56,6 +73,7 @@ export function formatRecipeShareText(params: {
   steps: RecipeStep[];
   notes: string | null;
   sourceUrl: string | null;
+  recipeUrl?: string | null;
 }): string {
   const lines: string[] = [];
   lines.push(params.title.trim());
@@ -116,6 +134,11 @@ export function formatRecipeShareText(params: {
   if (params.sourceUrl?.trim()) {
     lines.push('');
     lines.push(`Källa: ${params.sourceUrl.trim()}`);
+  }
+
+  if (params.recipeUrl?.trim()) {
+    lines.push('');
+    lines.push(`Öppna receptet: ${params.recipeUrl.trim()}`);
   }
 
   return lines.join('\n').trim();

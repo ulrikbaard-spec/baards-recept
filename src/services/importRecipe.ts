@@ -5,6 +5,7 @@ import {
   parseJsonLdRecipe,
   parseRawRecipeText,
 } from '@/lib/recipeParser';
+import { normalizeTags } from '@/lib/recipeTools';
 import { parseQuantityInput } from '@/lib/scaling';
 import { extractVideoThumbnail } from '@/lib/videoThumbnail';
 import { isSupabaseConfigured, supabase } from '@/services/supabase';
@@ -114,7 +115,7 @@ function mapEdgeResponseToDraft(payload: EdgeImportResponse): RecipeDraft {
   return {
     title,
     category: mapCategoryToSwedish(r.category, title),
-    tags: Array.isArray(r.tags) ? r.tags.slice(0, 6) : [],
+    tags: Array.isArray(r.tags) ? normalizeTags(r.tags).slice(0, 6) : [],
     servings: Math.min(20, Math.max(1, Number(r.servings) || 4)),
     prep_minutes: typeof r.prep_minutes === 'number' ? r.prep_minutes : null,
     cook_minutes: typeof r.cook_minutes === 'number' ? r.cook_minutes : null,

@@ -98,7 +98,7 @@ describe('recipeParser', () => {
     expect(draft!.cook_minutes).toBe(20);
     expect(draft!.source_name).toBe('Arla');
     expect(draft!.image_url).toBe('https://example.com/pasta.jpg');
-    expect(draft!.tags).toEqual(['Snabb', 'Vegetarisk', 'Pasta']);
+    expect(draft!.tags).toEqual(['snabb', 'vegetarisk', 'pasta']);
     expect(draft!.ingredients).toHaveLength(3);
     expect(draft!.ingredients[1]).toMatchObject({
       quantity: 250,

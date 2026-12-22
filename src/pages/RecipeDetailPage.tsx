@@ -136,6 +136,13 @@ export function RecipeDetailPage() {
   const [newCollectionName, setNewCollectionName] = useState('');
   const [creatingCollection, setCreatingCollection] = useState(false);
   const [sharedFeedback, setSharedFeedback] = useState<string | null>(null);
+  const [shareFallback, setShareFallback] = useState<{
+    url: string;
+    text: string;
+  } | null>(null);
+  const [fallbackCopyFeedback, setFallbackCopyFeedback] = useState<string | null>(
+    null
+  );
   const [historyExpanded, setHistoryExpanded] = useState(false);
   const [deletingLogId, setDeletingLogId] = useState<string | null>(null);
   const [cookModeOpen, setCookModeOpen] = useState(false);
@@ -483,6 +490,7 @@ export function RecipeDetailPage() {
           <button
             type="button"
             onClick={() => {
+              const recipeUrl = window.location.href;
               const shareText = formatRecipeShareText({
                 title: displayTitle,
                 servings: targetServings,
@@ -494,22 +502,49 @@ export function RecipeDetailPage() {
                 steps: activeSteps,
                 notes: displayNotes,
                 sourceUrl: recipe.source_url,
+                recipeUrl,
               });
-              const copyFallback = () => {
-                void navigator.clipboard
-                  ?.writeText(shareText)
-                  .then(() => {
+              const copyOrShowDialog = async () => {
+                if (navigator.clipboard?.writeText) {
+                  try {
+                    await navigator.clipboard.writeText(shareText);
                     setSharedFeedback('Kopierat!');
                     setTimeout(() => setSharedFeedback(null), 2400);
-                  })
-                  .catch(() => setStateError('Kunde inte kopiera receptet.'));
+                    return;
+                  } catch {
+                    // Fall vidare till manuell delningsdialog nedan
+                  }
+                }
+                setFallbackCopyFeedback(null);
+                setShareFallback({ url: recipeUrl, text: shareText });
               };
+
               if (navigator.share) {
                 void navigator
-                  .share({ title: displayTitle, text: shareText })
-                  .catch(() => copyFallback());
+                  .share({
+                    title: displayTitle,
+                    text: shareText,
+                    url: recipeUrl,
+                  })
+                  .catch((err: unknown) => {
+                    if (
+                      err instanceof DOMException &&
+                      err.name === 'AbortError'
+                    ) {
+                      return;
+                    }
+                    if (
+                      typeof err === 'object' &&
+                      err !== null &&
+                      'name' in err &&
+                      (err as { name?: unknown }).name === 'AbortError'
+                    ) {
+                      return;
+                    }
+                    void copyOrShowDialog();
+                  });
               } else {
-                copyFallback();
+                void copyOrShowDialog();
               }
             }}
             className="inline-flex h-9 items-center gap-1.5 rounded-full border border-[var(--line2)] bg-[var(--surface)] px-3.5 text-[13px] font-semibold text-[var(--ink)] transition-colors hover:bg-[var(--surface2)]"
@@ -874,6 +909,16 @@ export function RecipeDetailPage() {
               </button>
             )}
           </div>
+
+          {targetServings !== recipe.servings && (
+            <div className="mt-2.5 flex items-start gap-2 rounded-2xl bg-[var(--surface2)] px-3.5 py-2.5 text-[13px] leading-snug text-[var(--muted)]">
+              <Info size={15} className="mt-0.5 shrink-0 text-[var(--acc-text)]" />
+              <span>
+                Obs: Mängder i stegen avser originalreceptet ({recipe.servings}{' '}
+                {recipe.servings === 1 ? 'portion' : 'portioner'}).
+              </span>
+            </div>
+          )}
 
           <div className="mt-2">
             {activeSteps.map((step) => (
@@ -1351,6 +1396,160 @@ export function RecipeDetailPage() {
           );
         })()}
 
+      {shareFallback && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="Dela recept"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/45 p-4 print:hidden"
+          onClick={() => setShareFallback(null)}
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="linne-shadow w-full max-w-md space-y-4 rounded-[24px] bg-[var(--surface)] p-5"
+          >
+            <div className="flex items-start justify-between gap-3">
+              <div>
+                <h2 className="font-serif-editorial text-[24px] leading-tight font-medium text-[var(--ink)]">
+                  Dela recept
+                </h2>
+                <p className="mt-0.5 text-[13px] text-[var(--muted)]">
+                  Markera och kopiera länken eller hela recepttexten nedan.
+                </p>
+              </div>
+              <button
+                type="button"
+                aria-label="Stäng"
+                onClick={() => setShareFallback(null)}
+                className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-[var(--surface2)] text-[var(--ink)]"
+              >
+                <X size={18} />
+              </button>
+            </div>
+
+            <div className="space-y-1.5">
+              <label
+                htmlFor="share-fallback-url"
+                className="block text-[13px] font-bold text-[var(--ink)]"
+              >
+                Direktlänk
+              </label>
+              <div className="flex gap-2">
+                <input
+                  id="share-fallback-url"
+                  type="text"
+                  readOnly
+                  value={shareFallback.url}
+                  onFocus={(e) => e.currentTarget.select()}
+                  className="h-11 min-w-0 flex-1 rounded-2xl border border-[var(--line2)] bg-[var(--bg)] px-3 text-[13px] text-[var(--ink)] outline-none"
+                />
+                <button
+                  type="button"
+                  onClick={() => {
+                    const input = document.getElementById(
+                      'share-fallback-url'
+                    ) as HTMLInputElement | null;
+                    input?.select();
+                    let ok = false;
+                    try {
+                      ok = document.execCommand('copy');
+                    } catch {
+                      ok = false;
+                    }
+                    if (!ok && navigator.clipboard?.writeText) {
+                      void navigator.clipboard
+                        .writeText(shareFallback.url)
+                        .then(() => setFallbackCopyFeedback('Länk kopierad!'))
+                        .catch(() =>
+                          setFallbackCopyFeedback(
+                            'Tryck Ctrl+C / Kopiera på markerad text.'
+                          )
+                        );
+                      return;
+                    }
+                    setFallbackCopyFeedback(
+                      ok
+                        ? 'Länk kopierad!'
+                        : 'Tryck Ctrl+C / Kopiera på markerad text.'
+                    );
+                  }}
+                  className="h-11 shrink-0 rounded-2xl bg-[var(--surface2)] px-3.5 text-[13px] font-semibold text-[var(--ink)]"
+                >
+                  Kopiera länk
+                </button>
+              </div>
+            </div>
+
+            <div className="space-y-1.5">
+              <label
+                htmlFor="share-fallback-text"
+                className="block text-[13px] font-bold text-[var(--ink)]"
+              >
+                Hela receptet
+              </label>
+              <textarea
+                id="share-fallback-text"
+                readOnly
+                rows={7}
+                value={shareFallback.text}
+                onFocus={(e) => e.currentTarget.select()}
+                className="w-full rounded-2xl border border-[var(--line2)] bg-[var(--bg)] p-3 text-[13px] leading-relaxed text-[var(--ink)] outline-none"
+              />
+            </div>
+
+            {fallbackCopyFeedback && (
+              <p className="text-[13px] font-semibold text-[var(--herb-text)]">
+                {fallbackCopyFeedback}
+              </p>
+            )}
+
+            <div className="flex justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => {
+                  const area = document.getElementById(
+                    'share-fallback-text'
+                  ) as HTMLTextAreaElement | null;
+                  area?.select();
+                  let ok = false;
+                  try {
+                    ok = document.execCommand('copy');
+                  } catch {
+                    ok = false;
+                  }
+                  if (!ok && navigator.clipboard?.writeText) {
+                    void navigator.clipboard
+                      .writeText(shareFallback.text)
+                      .then(() => setFallbackCopyFeedback('Recept kopierat!'))
+                      .catch(() =>
+                        setFallbackCopyFeedback(
+                          'Tryck Ctrl+C / Kopiera på markerad text.'
+                        )
+                      );
+                    return;
+                  }
+                  setFallbackCopyFeedback(
+                    ok
+                      ? 'Recept kopierat!'
+                      : 'Tryck Ctrl+C / Kopiera på markerad text.'
+                  );
+                }}
+                className="h-11 rounded-full bg-[var(--acc)] px-5 text-[14px] font-semibold text-[var(--acc-ink)]"
+              >
+                Kopiera recepttext
+              </button>
+              <button
+                type="button"
+                onClick={() => setShareFallback(null)}
+                className="h-11 rounded-full border border-[var(--line2)] px-5 text-[14px] font-semibold text-[var(--ink)]"
+              >
+                Stäng
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
       {cookModeOpen && (
         <CookModeOverlay
           title={displayTitle}
@@ -1359,6 +1558,7 @@ export function RecipeDetailPage() {
           checkedIds={checkedIds}
           onToggleIngredient={toggleIngredient}
           servings={targetServings}
+          originalServings={recipe.servings}
           unitSystem={unitSystem}
           onClose={() => setCookModeOpen(false)}
           onMarkCookedToday={async () => {

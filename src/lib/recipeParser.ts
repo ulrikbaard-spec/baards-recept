@@ -1,4 +1,5 @@
 import type { RecipeCategory } from '@/config/family';
+import { normalizeTags } from '@/lib/recipeTools';
 import { parseQuantityInput } from '@/lib/scaling';
 import type { Recipe, RecipeDraft } from '@/types/recipe';
 
@@ -560,7 +561,9 @@ export function parseJsonLdRecipe(
           ? recipe.keywords.split(',').map((k) => stripHtmlTags(k))
           : [];
 
-      const tags = rawKeywords.filter((t) => t.length > 0 && t.length <= 28).slice(0, 5);
+      const tags = normalizeTags(rawKeywords)
+        .filter((t) => t.length <= 28)
+        .slice(0, 5);
 
       return {
         title,

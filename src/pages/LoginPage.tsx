@@ -1,18 +1,38 @@
-import React, { useRef, useState } from 'react';
-import { Navigate } from 'react-router-dom';
+import React, { useEffect, useRef, useState } from 'react';
+import { Navigate, useSearchParams } from 'react-router-dom';
 import { Eye, EyeOff, Lock } from 'lucide-react';
 import { ALLOWED_MEMBERS, FAMILY_NAME, normalizeEmail } from '@/config/family';
 import { BrandMark } from '@/components/BrandMark';
 import { useAuth } from '@/hooks/useAuth';
+import { RETURN_TO_STORAGE_KEY, sanitizeReturnTo } from '@/lib/navigation';
 
 export function LoginPage() {
   const { member, loading, authError, clearError, signInWithEmail } = useAuth();
+  const [searchParams] = useSearchParams();
 
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const passwordInputRef = useRef<HTMLInputElement>(null);
+
+  const rawQueryReturnTo = searchParams.get('returnTo');
+  let storedReturnTo: string | null = null;
+  try {
+    storedReturnTo = window.sessionStorage.getItem(RETURN_TO_STORAGE_KEY);
+  } catch {
+    storedReturnTo = null;
+  }
+  const safeReturnTo = sanitizeReturnTo(rawQueryReturnTo ?? storedReturnTo);
+
+  useEffect(() => {
+    if (!member) return;
+    try {
+      window.sessionStorage.removeItem(RETURN_TO_STORAGE_KEY);
+    } catch {
+      // Ignorera lagringsfel
+    }
+  }, [member]);
 
   if (loading) {
     return (
@@ -23,7 +43,7 @@ export function LoginPage() {
   }
 
   if (member) {
-    return <Navigate to="/" replace />;
+    return <Navigate to={safeReturnTo} replace />;
   }
 
   const handleSubmit = async (e: React.FormEvent) => {
@@ -157,7 +177,7 @@ export function LoginPage() {
       </form>
 
       <p className="text-center text-[13px] text-[var(--muted)]">
-        Endast för ulrik@baard.se, maria@baard.se, oscar@baard.se och wilma@baard.se
+        Endast för {FAMILY_NAME}
       </p>
     </div>
   );

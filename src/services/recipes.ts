@@ -1,5 +1,6 @@
 import type { RecipeCategory } from '@/config/family';
 import { SEED_RECIPES } from '@/data/seedRecipes';
+import { normalizeTags } from '@/lib/recipeTools';
 import { isSupabaseConfigured, supabase } from '@/services/supabase';
 import type { Recipe, RecipeDraft, RecipeIngredient, RecipeStep } from '@/types/recipe';
 
@@ -119,7 +120,7 @@ async function mapSupabaseRow(row: SupabaseRecipeRow): Promise<Recipe> {
     id: row.id,
     title: row.title,
     category: row.category as RecipeCategory,
-    tags: row.tags ?? [],
+    tags: normalizeTags(row.tags ?? []),
     servings: row.servings,
     prep_minutes: row.prep_minutes,
     cook_minutes: row.cook_minutes,
@@ -147,7 +148,7 @@ function draftToLocalRecipe(
     id,
     title: draft.title.trim(),
     category: draft.category,
-    tags: draft.tags,
+    tags: normalizeTags(draft.tags),
     servings: draft.servings,
     prep_minutes: draft.prep_minutes,
     cook_minutes: draft.cook_minutes,
@@ -239,7 +240,7 @@ export async function createRecipe(
       created_by: session?.user?.id ?? null,
       title: draft.title.trim(),
       category: draft.category,
-      tags: draft.tags,
+      tags: normalizeTags(draft.tags),
       servings: draft.servings,
       prep_minutes: draft.prep_minutes,
       cook_minutes: draft.cook_minutes,
@@ -327,7 +328,7 @@ export async function updateRecipe(id: string, draft: RecipeDraft): Promise<Reci
     .update({
       title: draft.title.trim(),
       category: draft.category,
-      tags: draft.tags,
+      tags: normalizeTags(draft.tags),
       servings: draft.servings,
       prep_minutes: draft.prep_minutes,
       cook_minutes: draft.cook_minutes,

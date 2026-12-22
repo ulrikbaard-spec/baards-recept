@@ -3,6 +3,8 @@ import {
   formatCookLogDateSv,
   formatRecipeShareText,
   moveArrayItem,
+  normalizeTag,
+  normalizeTags,
 } from './recipeTools';
 
 describe('recipeTools', () => {
@@ -55,6 +57,7 @@ describe('recipeTools', () => {
       ],
       notes: 'Servera direkt.',
       sourceUrl: 'https://example.com/pasta',
+      recipeUrl: 'https://ulrikbaard-spec.github.io/baards-recept/recept/123',
     });
 
     expect(text).toContain('Krämig pasta');
@@ -66,6 +69,9 @@ describe('recipeTools', () => {
     expect(text).toContain('1. Värm ugnen till 200 °C och koka pastan.');
     expect(text).toContain('Anteckningar: Servera direkt.');
     expect(text).toContain('Källa: https://example.com/pasta');
+    expect(text).toContain(
+      'Öppna receptet: https://ulrikbaard-spec.github.io/baards-recept/recept/123'
+    );
 
     const usText = formatRecipeShareText({
       title: 'Ugnskyckling',
@@ -92,5 +98,13 @@ describe('recipeTools', () => {
   it('formaterar loggdatum på svenska', () => {
     expect(formatCookLogDateSv('2026-12-15T12:00:00Z')).toBe('15 dec 2026');
     expect(formatCookLogDateSv('inte-ett-datum')).toBe('inte-ett-datum');
+  });
+
+  it('normaliserar taggar till gemener och tar bort dubbletter', () => {
+    expect(normalizeTag('  CHOKLAD  ')).toBe('choklad');
+    expect(normalizeTag('Comfort   Food')).toBe('comfort food');
+    expect(
+      normalizeTags(['Choklad', 'choklad', '  JUL ', 'jul', '', '  ', 'Pasta', 'pasta'])
+    ).toEqual(['choklad', 'jul', 'pasta']);
   });
 });

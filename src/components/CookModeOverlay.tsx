@@ -36,6 +36,7 @@ interface CookModeOverlayProps {
   checkedIds: Set<string>;
   onToggleIngredient: (id: string) => void;
   servings: number;
+  originalServings?: number;
   unitSystem: UnitSystem;
   onClose: () => void;
   onMarkCookedToday: () => Promise<void>;
@@ -56,6 +57,7 @@ export function CookModeOverlay({
   checkedIds,
   onToggleIngredient,
   servings,
+  originalServings,
   unitSystem,
   onClose,
   onMarkCookedToday,
@@ -325,6 +327,15 @@ export function CookModeOverlay({
             <p className="text-[24px] leading-[1.45] font-medium text-[var(--ink)] sm:text-[30px]">
               {convertTemperatureInText(currentStep.instruction, unitSystem)}
             </p>
+
+            {originalServings !== undefined && originalServings !== servings && (
+              <p className="mt-4 rounded-2xl bg-[var(--surface2)] px-4 py-2.5 text-[14px] leading-snug text-[var(--muted)]">
+                Obs: Mängder i stegen avser originalreceptet ({originalServings}{' '}
+                {originalServings === 1 ? 'portion' : 'portioner'}), medan
+                ingredienslistan är skalad till {servings}{' '}
+                {servings === 1 ? 'portion' : 'portioner'}.
+              </p>
+            )}
 
             {/* Klickbara timers från stegtexten + snabbval */}
             <div className="mt-7 flex flex-wrap items-center gap-2">

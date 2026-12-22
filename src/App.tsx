@@ -1,6 +1,7 @@
 import React from 'react';
-import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom';
+import { BrowserRouter, Navigate, Route, Routes, useLocation } from 'react-router-dom';
 import { AppShell } from '@/components/AppShell';
+import { RETURN_TO_STORAGE_KEY, sanitizeReturnTo } from '@/lib/navigation';
 import { AuthProvider, useAuth } from '@/hooks/useAuth';
 import { CollectionsProvider } from '@/hooks/useCollections';
 import { MealPlanProvider } from '@/hooks/useMealPlan';
@@ -18,6 +19,7 @@ import { RecipesPage } from '@/pages/RecipesPage';
 
 function ProtectedApp({ children }: { children: React.ReactNode }) {
   const { member, loading } = useAuth();
+  const location = useLocation();
 
   if (loading) {
     return (
@@ -28,6 +30,22 @@ function ProtectedApp({ children }: { children: React.ReactNode }) {
   }
 
   if (!member) {
+    const requested = sanitizeReturnTo(
+      `${location.pathname}${location.search}${location.hash}`
+    );
+    if (requested !== '/') {
+      try {
+        window.sessionStorage.setItem(RETURN_TO_STORAGE_KEY, requested);
+      } catch {
+        // Ignorera lagringsfel
+      }
+      return (
+        <Navigate
+          to={`/logga-in?returnTo=${encodeURIComponent(requested)}`}
+          replace
+        />
+      );
+    }
     return <Navigate to="/logga-in" replace />;
   }
 

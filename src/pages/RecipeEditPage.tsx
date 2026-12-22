@@ -23,7 +23,7 @@ import {
 } from '@/lib/clipboardImage';
 import { processRecipeImage } from '@/lib/image';
 import { findPossibleDuplicate } from '@/lib/recipeParser';
-import { moveArrayItem } from '@/lib/recipeTools';
+import { moveArrayItem, normalizeTags } from '@/lib/recipeTools';
 import { formatEditableQuantity, parseQuantityInput } from '@/lib/scaling';
 import { COMMON_UNITS } from '@/lib/units';
 import { importFromText, type ImportResultMeta } from '@/services/importRecipe';
@@ -128,7 +128,7 @@ export function RecipeEditPage() {
     setServingsText(String(draft.servings || 4));
     setPrepText(draft.prep_minutes !== null ? String(draft.prep_minutes) : '');
     setCookText(draft.cook_minutes !== null ? String(draft.cook_minutes) : '');
-    setTags(draft.tags);
+    setTags(normalizeTags(draft.tags));
     setSourceName(draft.source_name ?? '');
     setSourceUrl(draft.source_url ?? '');
     setNotes(draft.notes ?? '');
@@ -194,7 +194,7 @@ export function RecipeEditPage() {
     setServingsText(String(existing.servings));
     setPrepText(existing.prep_minutes !== null ? String(existing.prep_minutes) : '');
     setCookText(existing.cook_minutes !== null ? String(existing.cook_minutes) : '');
-    setTags(existing.tags);
+    setTags(normalizeTags(existing.tags));
     setSourceName(existing.source_name ?? '');
     setSourceUrl(existing.source_url ?? '');
     setNotes(existing.notes ?? '');
@@ -287,9 +287,7 @@ export function RecipeEditPage() {
   const handleAddTag = () => {
     const clean = tagInput.trim();
     if (!clean) return;
-    if (!tags.some((t) => t.toLowerCase() === clean.toLowerCase())) {
-      setTags((prev) => [...prev, clean]);
-    }
+    setTags((prev) => normalizeTags([...prev, clean]));
     setTagInput('');
   };
 
@@ -350,7 +348,7 @@ export function RecipeEditPage() {
       const draft = {
         title: title.trim(),
         category,
-        tags,
+        tags: normalizeTags(tags),
         servings: servingsNum,
         prep_minutes: prepNum,
         cook_minutes: cookNum,

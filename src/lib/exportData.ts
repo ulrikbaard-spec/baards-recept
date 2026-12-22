@@ -1,4 +1,5 @@
 import { mapCategoryToSwedish } from '@/lib/recipeParser';
+import { normalizeTags } from '@/lib/recipeTools';
 import type { Recipe, RecipeDraft, RecipeMetaSummary } from '@/types/recipe';
 import type { ShoppingItem } from '@/types/shopping';
 
@@ -140,9 +141,7 @@ function sanitizeBackupRecipe(raw: unknown): RecipeDraft | null {
     title,
     category: mapCategoryToSwedish(obj.category, title),
     tags: Array.isArray(obj.tags)
-      ? obj.tags
-          .filter((t): t is string => typeof t === 'string' && t.trim().length > 0)
-          .map((t) => t.trim())
+      ? normalizeTags(obj.tags.filter((t): t is string => typeof t === 'string'))
       : [],
     servings:
       rawServings !== null ? Math.min(20, Math.max(1, Math.round(rawServings))) : 4,
