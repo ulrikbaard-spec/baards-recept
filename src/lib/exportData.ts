@@ -134,6 +134,7 @@ function sanitizeBackupRecipe(raw: unknown): RecipeDraft | null {
     .filter((x): x is NonNullable<typeof x> => x !== null);
 
   const rawServings = toFiniteNumberOrNull(obj.servings);
+  const rawDisplayServings = toFiniteNumberOrNull(obj.display_servings);
   const prep = toFiniteNumberOrNull(obj.prep_minutes);
   const cook = toFiniteNumberOrNull(obj.cook_minutes);
 
@@ -145,6 +146,10 @@ function sanitizeBackupRecipe(raw: unknown): RecipeDraft | null {
       : [],
     servings:
       rawServings !== null ? Math.min(20, Math.max(1, Math.round(rawServings))) : 4,
+    display_servings:
+      rawDisplayServings !== null && Math.round(rawDisplayServings) !== 4
+        ? Math.min(24, Math.max(1, Math.round(rawDisplayServings)))
+        : null,
     prep_minutes: prep !== null && prep >= 0 ? Math.round(prep) : null,
     cook_minutes: cook !== null && cook >= 0 ? Math.round(cook) : null,
     source_name:

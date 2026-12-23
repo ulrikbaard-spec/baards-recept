@@ -22,6 +22,21 @@ const UNICODE_FRACTIONS: Array<{ decimal: number; glyph: string }> = [
   { decimal: 0.75, glyph: '¾' },
 ];
 
+export const DEFAULT_DISPLAY_SERVINGS = 4;
+
+export function getDefaultDisplayServings(
+  displayServings: number | null | undefined
+): number {
+  if (
+    typeof displayServings === 'number' &&
+    Number.isFinite(displayServings) &&
+    displayServings >= 1
+  ) {
+    return Math.min(24, Math.max(1, Math.round(displayServings)));
+  }
+  return DEFAULT_DISPLAY_SERVINGS;
+}
+
 export function isEggItem(item: string): boolean {
   const normalized = item.trim().toLowerCase();
   if (EGG_WORDS.has(normalized)) return true;

@@ -37,7 +37,11 @@ import {
 } from '@/lib/mealPlan';
 import { isPantryStaple, readPantryStaples } from '@/lib/pantry';
 import { formatRatingSv } from '@/lib/recipeMeta';
-import { formatQuantity, scaleIngredient } from '@/lib/scaling';
+import {
+  formatQuantity,
+  getDefaultDisplayServings,
+  scaleIngredient,
+} from '@/lib/scaling';
 import type { DinnerSuggestionMode, MealPlanEntry } from '@/types/mealPlan';
 import type { Recipe } from '@/types/recipe';
 
@@ -282,7 +286,7 @@ export function MealPlanPage() {
       await addEntry({
         day_of_week: dayOfWeek,
         recipe_id: recipe.id,
-        servings: recipe.servings || 4,
+        servings: getDefaultDisplayServings(recipe.display_servings),
       });
       setActiveSuggestionDayPickerId(null);
       setActiveWishDayPickerId(null);

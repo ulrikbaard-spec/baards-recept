@@ -32,6 +32,7 @@ interface SupabaseRecipeRow {
   category: string;
   tags: string[] | null;
   servings: number;
+  display_servings?: number | null;
   prep_minutes: number | null;
   cook_minutes: number | null;
   source_name: string | null;
@@ -122,6 +123,8 @@ async function mapSupabaseRow(row: SupabaseRecipeRow): Promise<Recipe> {
     category: row.category as RecipeCategory,
     tags: normalizeTags(row.tags ?? []),
     servings: row.servings,
+    display_servings:
+      typeof row.display_servings === 'number' ? row.display_servings : null,
     prep_minutes: row.prep_minutes,
     cook_minutes: row.cook_minutes,
     source_name: row.source_name,
@@ -150,6 +153,8 @@ function draftToLocalRecipe(
     category: draft.category,
     tags: normalizeTags(draft.tags),
     servings: draft.servings,
+    display_servings:
+      typeof draft.display_servings === 'number' ? draft.display_servings : null,
     prep_minutes: draft.prep_minutes,
     cook_minutes: draft.cook_minutes,
     source_name: draft.source_name,
@@ -242,6 +247,8 @@ export async function createRecipe(
       category: draft.category,
       tags: normalizeTags(draft.tags),
       servings: draft.servings,
+      display_servings:
+        typeof draft.display_servings === 'number' ? draft.display_servings : null,
       prep_minutes: draft.prep_minutes,
       cook_minutes: draft.cook_minutes,
       source_name: draft.source_name,
@@ -330,6 +337,8 @@ export async function updateRecipe(id: string, draft: RecipeDraft): Promise<Reci
       category: draft.category,
       tags: normalizeTags(draft.tags),
       servings: draft.servings,
+      display_servings:
+        typeof draft.display_servings === 'number' ? draft.display_servings : null,
       prep_minutes: draft.prep_minutes,
       cook_minutes: draft.cook_minutes,
       source_name: draft.source_name,
@@ -383,6 +392,38 @@ export async function updateRecipe(id: string, draft: RecipeDraft): Promise<Reci
     .single();
 
   return mapSupabaseRow(fullRow as SupabaseRecipeRow);
+}
+
+export async function updateRecipeDisplayServings(
+  id: string,
+  displayServings: number | null
+): Promise<void> {
+  const normalized =
+    displayServings === null
+      ? null
+      : Math.min(24, Math.max(1, Math.round(displayServings)));
+  const now = new Date().toISOString();
+
+  if (!isSupabaseConfigured || !supabase) {
+    const existing = loadLocalRecipes();
+    saveLocalRecipes(
+      existing.map((r) =>
+        r.id === id ? { ...r, display_servings: normalized, updated_at: now } : r
+      )
+    );
+    return;
+  }
+
+  const { error } = await supabase
+    .from('recipes')
+    .update({ display_servings: normalized, updated_at: now })
+    .eq('id', id);
+
+  if (error) {
+    throw new Error(
+      `Kunde inte spara standardportioner: ${error.message}`
+    );
+  }
 }
 
 export async function deleteRecipe(id: string): Promise<void> {

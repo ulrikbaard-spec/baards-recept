@@ -92,6 +92,7 @@ export function RecipeEditPage() {
   const [title, setTitle] = useState('');
   const [category, setCategory] = useState<RecipeCategory>('Huvudrätt');
   const [servingsText, setServingsText] = useState('4');
+  const [displayServingsText, setDisplayServingsText] = useState('');
   const [prepText, setPrepText] = useState('');
   const [cookText, setCookText] = useState('');
   const [tags, setTags] = useState<string[]>([]);
@@ -126,6 +127,11 @@ export function RecipeEditPage() {
     setTitle(draft.title);
     setCategory(draft.category);
     setServingsText(String(draft.servings || 4));
+    setDisplayServingsText(
+      typeof draft.display_servings === 'number' && draft.display_servings !== 4
+        ? String(draft.display_servings)
+        : ''
+    );
     setPrepText(draft.prep_minutes !== null ? String(draft.prep_minutes) : '');
     setCookText(draft.cook_minutes !== null ? String(draft.cook_minutes) : '');
     setTags(normalizeTags(draft.tags));
@@ -192,6 +198,12 @@ export function RecipeEditPage() {
     setTitle(existing.title);
     setCategory(existing.category);
     setServingsText(String(existing.servings));
+    setDisplayServingsText(
+      typeof existing.display_servings === 'number' &&
+        existing.display_servings !== 4
+        ? String(existing.display_servings)
+        : ''
+    );
     setPrepText(existing.prep_minutes !== null ? String(existing.prep_minutes) : '');
     setCookText(existing.cook_minutes !== null ? String(existing.cook_minutes) : '');
     setTags(normalizeTags(existing.tags));
@@ -340,6 +352,11 @@ export function RecipeEditPage() {
     }
 
     const servingsNum = Math.min(20, Math.max(1, Number(servingsText) || 4));
+    const parsedDisplayServings = displayServingsText.trim()
+      ? Math.min(20, Math.max(1, Math.round(Number(displayServingsText) || 4)))
+      : null;
+    const displayServingsNum =
+      parsedDisplayServings === 4 ? null : parsedDisplayServings;
     const prepNum = prepText.trim() ? Math.max(0, Number(prepText) || 0) : null;
     const cookNum = cookText.trim() ? Math.max(0, Number(cookText) || 0) : null;
 
@@ -350,6 +367,7 @@ export function RecipeEditPage() {
         category,
         tags: normalizeTags(tags),
         servings: servingsNum,
+        display_servings: displayServingsNum,
         prep_minutes: prepNum,
         cook_minutes: cookNum,
         source_name: sourceName.trim() || null,
@@ -584,10 +602,10 @@ export function RecipeEditPage() {
           </select>
         </div>
 
-        <div className="grid grid-cols-3 gap-2">
+        <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
           <div className="space-y-1.5">
             <label htmlFor="recipe-servings" className="block text-[13px] font-bold text-[var(--ink)]">
-              Portioner
+              Portioner (original)
             </label>
             <input
               id="recipe-servings"
@@ -597,6 +615,25 @@ export function RecipeEditPage() {
               value={servingsText}
               onChange={(e) => setServingsText(e.target.value)}
               className="h-12 w-full rounded-2xl border border-[var(--line2)] bg-[var(--surface)] px-3 text-[16px] text-[var(--ink)] outline-none"
+            />
+          </div>
+
+          <div className="space-y-1.5">
+            <label
+              htmlFor="recipe-display-servings"
+              className="block text-[13px] font-bold text-[var(--ink)]"
+            >
+              Visa som (standard 4)
+            </label>
+            <input
+              id="recipe-display-servings"
+              type="number"
+              min={1}
+              max={20}
+              placeholder="4"
+              value={displayServingsText}
+              onChange={(e) => setDisplayServingsText(e.target.value)}
+              className="h-12 w-full rounded-2xl border border-[var(--line2)] bg-[var(--surface)] px-3 text-[16px] text-[var(--ink)] outline-none placeholder:text-[var(--muted)]"
             />
           </div>
 

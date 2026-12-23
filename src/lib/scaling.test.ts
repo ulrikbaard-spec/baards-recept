@@ -1,7 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import {
+  DEFAULT_DISPLAY_SERVINGS,
   formatEditableQuantity,
   formatQuantity,
+  getDefaultDisplayServings,
   isEggItem,
   parseQuantityInput,
   scaleIngredient,
@@ -78,5 +80,16 @@ describe('portion scaling', () => {
     expect(parseQuantityInput('2-4')).toEqual({ quantity: 2, quantity_max: 4 });
     expect(formatEditableQuantity(2, 3)).toBe('2–3');
     expect(formatEditableQuantity(1.5, null)).toBe('1,5');
+  });
+
+  it('returnerar 4 som standard om display_servings saknas eller är ogiltigt', () => {
+    expect(DEFAULT_DISPLAY_SERVINGS).toBe(4);
+    expect(getDefaultDisplayServings(null)).toBe(4);
+    expect(getDefaultDisplayServings(undefined)).toBe(4);
+    expect(getDefaultDisplayServings(0)).toBe(4);
+    expect(getDefaultDisplayServings(Number.NaN)).toBe(4);
+    expect(getDefaultDisplayServings(12)).toBe(12);
+    expect(getDefaultDisplayServings(1)).toBe(1);
+    expect(getDefaultDisplayServings(30)).toBe(24);
   });
 });

@@ -13,6 +13,7 @@ import {
   deleteRecipe,
   fetchRecipes,
   updateRecipe,
+  updateRecipeDisplayServings,
 } from '@/services/recipes';
 import {
   deleteCookLogEntry,
@@ -41,6 +42,10 @@ interface RecipesContextValue {
   setRecipeRating: (recipeId: string, rating: number | null) => Promise<void>;
   setRecipeTried: (recipeId: string, tried: boolean) => Promise<void>;
   setRecipePersonalNote: (recipeId: string, note: string) => Promise<void>;
+  setRecipeDisplayServings: (
+    recipeId: string,
+    displayServings: number | null
+  ) => Promise<void>;
   markCookedToday: (recipeId: string, cookedAtIso?: string) => Promise<void>;
   removeCookLog: (logId: string) => Promise<void>;
   refresh: () => Promise<void>;
@@ -184,6 +189,28 @@ export function RecipesProvider({ children }: { children: React.ReactNode }) {
     [applyUserStateUpdate]
   );
 
+  const setRecipeDisplayServings = useCallback(
+    async (recipeId: string, displayServings: number | null) => {
+      const normalized =
+        displayServings === null || Math.round(displayServings) === 4
+          ? null
+          : Math.min(24, Math.max(1, Math.round(displayServings)));
+      const previous = recipes;
+      setRecipes((prev) =>
+        prev.map((r) =>
+          r.id === recipeId ? { ...r, display_servings: normalized } : r
+        )
+      );
+      try {
+        await updateRecipeDisplayServings(recipeId, normalized);
+      } catch (err) {
+        setRecipes(previous);
+        throw err;
+      }
+    },
+    [recipes]
+  );
+
   const markCookedToday = useCallback(
     async (recipeId: string, cookedAtIso?: string) => {
       const email = member?.email.toLowerCase();
@@ -225,6 +252,7 @@ export function RecipesProvider({ children }: { children: React.ReactNode }) {
         setRecipeRating,
         setRecipeTried,
         setRecipePersonalNote,
+        setRecipeDisplayServings,
         markCookedToday,
         removeCookLog,
         refresh,

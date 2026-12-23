@@ -39,7 +39,7 @@ import { useRecipes } from '@/hooks/useRecipes';
 import { useShoppingList } from '@/hooks/useShoppingList';
 import { getIsoWeekNumber, getWeekDays } from '@/lib/mealPlan';
 import { isPantryStaple, readPantryStaples } from '@/lib/pantry';
-import { scaleIngredient } from '@/lib/scaling';
+import { getDefaultDisplayServings, scaleIngredient } from '@/lib/scaling';
 import {
   buildCookedAtIsoFromDate,
   formatRatingSv,
@@ -86,6 +86,7 @@ export function RecipeDetailPage() {
     setRecipeRating,
     setRecipeTried,
     setRecipePersonalNote,
+    setRecipeDisplayServings,
     markCookedToday,
     removeCookLog,
   } = useRecipes();
@@ -110,6 +111,8 @@ export function RecipeDetailPage() {
   const myState = meta.userStates[currentUserEmail];
 
   const [targetServings, setTargetServings] = useState<number>(4);
+  const [savingDisplayServings, setSavingDisplayServings] = useState(false);
+  const [displayServingsFeedback, setDisplayServingsFeedback] = useState<string | null>(null);
   const [unitSystem, setUnitSystem] = useState<UnitSystem>(defaultUnits);
   const [checkedIds, setCheckedIds] = useState<Set<string>>(() => new Set());
   const [confirmDelete, setConfirmDelete] = useState(false);
@@ -166,6 +169,12 @@ export function RecipeDetailPage() {
   useEffect(() => {
     setNoteText(myState?.personal_note ?? '');
   }, [id, myState?.personal_note]);
+
+  useEffect(() => {
+    if (!recipe) return;
+    setTargetServings(getDefaultDisplayServings(recipe.display_servings));
+    setDisplayServingsFeedback(null);
+  }, [recipe?.id, recipe?.display_servings]);
 
   useEffect(() => {
     let active = true;
@@ -736,19 +745,62 @@ export function RecipeDetailPage() {
         )}
 
         <section className="linne-shadow mt-5 rounded-[22px] bg-[var(--surface)] p-4.5">
-          <div className="flex items-center justify-between gap-3">
+          <div className="flex items-start justify-between gap-3">
             <div>
               <h2 className="font-serif-editorial text-[25px] leading-tight font-medium text-[var(--ink)]">
                 Ingredienser
               </h2>
               {targetServings !== recipe.servings && (
                 <p className="text-[12px] text-[var(--muted)]">
-                  Skalat från {recipe.servings} portioner
+                  Skalat från {recipe.servings}{' '}
+                  {recipe.servings === 1 ? 'portion' : 'portioner'}
                 </p>
+              )}
+              {displayServingsFeedback ? (
+                <p className="mt-1 text-[12px] font-semibold text-[var(--herb-text)] print:hidden">
+                  {displayServingsFeedback}
+                </p>
+              ) : (
+                targetServings !==
+                  getDefaultDisplayServings(recipe.display_servings) && (
+                  <button
+                    type="button"
+                    disabled={savingDisplayServings}
+                    onClick={() => {
+                      setSavingDisplayServings(true);
+                      setStateError(null);
+                      const nextDefault =
+                        targetServings === 4 ? null : targetServings;
+                      void setRecipeDisplayServings(recipe.id, nextDefault)
+                        .then(() => {
+                          setDisplayServingsFeedback(
+                            'Sparat som standard!'
+                          );
+                          setTimeout(
+                            () => setDisplayServingsFeedback(null),
+                            2400
+                          );
+                        })
+                        .catch((err) =>
+                          setStateError(
+                            err instanceof Error
+                              ? err.message
+                              : 'Kunde inte spara standardportioner.'
+                          )
+                        )
+                        .finally(() => setSavingDisplayServings(false));
+                    }}
+                    className="mt-1 inline-flex items-center gap-1 rounded-full bg-[var(--acc-soft)] px-2.5 py-0.5 text-[12px] font-semibold text-[var(--acc-text)] transition-opacity hover:opacity-90 disabled:opacity-50 print:hidden"
+                  >
+                    {savingDisplayServings
+                      ? 'Sparar...'
+                      : `Spara ${targetServings} port som standard`}
+                  </button>
+                )
               )}
             </div>
 
-            <div className="relative flex h-11 items-center gap-1.5 rounded-full bg-[var(--surface2)] px-3.5 text-[15px] font-bold text-[var(--ink)] print:hidden">
+            <div className="relative flex h-11 shrink-0 items-center gap-1.5 rounded-full bg-[var(--surface2)] px-3.5 text-[15px] font-bold text-[var(--ink)] print:hidden">
               <span>{targetServings} port</span>
               <ChevronDown size={16} />
               <select
@@ -757,14 +809,22 @@ export function RecipeDetailPage() {
                 onChange={(e) => setTargetServings(Number(e.target.value))}
                 className="absolute inset-0 h-full w-full cursor-pointer opacity-0"
               >
-                {(recipe.servings > 20
-                  ? [...SERVING_OPTIONS, recipe.servings].sort((a, b) => a - b)
-                  : SERVING_OPTIONS
-                ).map((num) => (
-                  <option key={num} value={num}>
-                    {num} {num === 1 ? 'portion' : 'portioner'}
-                  </option>
-                ))}
+                {Array.from(
+                  new Set([
+                    ...SERVING_OPTIONS,
+                    ...(recipe.servings > 20 ? [recipe.servings] : []),
+                    ...(typeof recipe.display_servings === 'number' &&
+                    recipe.display_servings > 20
+                      ? [recipe.display_servings]
+                      : []),
+                  ])
+                )
+                  .sort((a, b) => a - b)
+                  .map((num) => (
+                    <option key={num} value={num}>
+                      {num} {num === 1 ? 'portion' : 'portioner'}
+                    </option>
+                  ))}
               </select>
             </div>
             <span className="hidden text-[14px] font-bold text-[var(--ink)] print:inline">

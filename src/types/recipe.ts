@@ -25,6 +25,7 @@ export interface Recipe {
   category: RecipeCategory;
   tags: string[];
   servings: number;
+  display_servings?: number | null;
   prep_minutes: number | null;
   cook_minutes: number | null;
   source_name: string | null;
@@ -44,6 +45,7 @@ export interface RecipeDraft {
   category: RecipeCategory;
   tags: string[];
   servings: number;
+  display_servings?: number | null;
   prep_minutes: number | null;
   cook_minutes: number | null;
   source_name: string | null;
