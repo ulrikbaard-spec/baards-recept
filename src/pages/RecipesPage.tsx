@@ -1,10 +1,14 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import {
+  ArrowRight,
   Bookmark,
+  BookOpen,
   Check,
   ChevronDown,
   Clock,
+  Globe,
+  Loader2,
   Plus,
   Refrigerator,
   Search,
@@ -26,6 +30,10 @@ import {
   formatRelativeCookedDate,
 } from '@/lib/recipeMeta';
 import { normalizeTags } from '@/lib/recipeTools';
+import {
+  searchGlobalRecipes,
+  type GlobalRecipeSummary,
+} from '@/services/globalRecipes';
 import type { RecipeSortOption, TriedFilterOption } from '@/types/recipe';
 
 const SORT_LABELS: Record<RecipeSortOption, string> = {
@@ -59,11 +67,18 @@ export function RecipesPage() {
   const { member, isLiveSupabase } = useAuth();
   const {
     activeHousehold,
+    activeHouseholdId,
     loading: householdsLoading,
     createHousehold,
   } = useHouseholds();
   const { recipes, metaMap, loading, error } = useRecipes();
   const { collections } = useCollections();
+
+  const [scope, setScope] = useState<'mine' | 'global'>('mine');
+  const [globalItems, setGlobalItems] = useState<GlobalRecipeSummary[]>([]);
+  const [globalTotal, setGlobalTotal] = useState(0);
+  const [globalLoading, setGlobalLoading] = useState(false);
+  const [globalError, setGlobalError] = useState<string | null>(null);
 
   const [firstBookName, setFirstBookName] = useState('');
   const [creatingFirstBook, setCreatingFirstBook] = useState(false);
@@ -130,6 +145,41 @@ export function RecipesPage() {
     );
   };
 
+  useEffect(() => {
+    if (!isLiveSupabase || scope !== 'global') return;
+    let active = true;
+    setGlobalLoading(true);
+    setGlobalError(null);
+    const timer = setTimeout(() => {
+      void searchGlobalRecipes({
+        query: query.trim(),
+        category: selectedCategory,
+        householdId: activeHouseholdId,
+      })
+        .then((res) => {
+          if (!active) return;
+          setGlobalItems(res.items);
+          setGlobalTotal(res.total);
+        })
+        .catch((err) => {
+          if (!active) return;
+          setGlobalError(
+            err instanceof Error
+              ? err.message
+              : 'Kunde inte söka globala recept.'
+          );
+        })
+        .finally(() => {
+          if (active) setGlobalLoading(false);
+        });
+    }, 250);
+
+    return () => {
+      active = false;
+      clearTimeout(timer);
+    };
+  }, [activeHouseholdId, isLiveSupabase, query, scope, selectedCategory]);
+
   const clearAllFilters = () => {
     setQuery('');
     setSelectedCategory('Alla');
@@ -161,6 +211,40 @@ export function RecipesPage() {
         </Link>
       </header>
 
+      {isLiveSupabase && (
+        <div className="mt-4 px-5">
+          <div className="grid grid-cols-2 gap-1 rounded-[20px] bg-[var(--surface2)] p-1">
+            <button
+              type="button"
+              onClick={() => setScope('mine')}
+              className={`flex h-10 items-center justify-center gap-1.5 rounded-[16px] text-[14px] font-semibold transition-colors ${
+                scope === 'mine'
+                  ? 'bg-[var(--surface)] text-[var(--ink)] linne-shadow'
+                  : 'text-[var(--muted)] hover:text-[var(--ink)]'
+              }`}
+            >
+              <BookOpen size={15} />
+              Min kokbok
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setScope('global');
+                setFilterOpen(false);
+              }}
+              className={`flex h-10 items-center justify-center gap-1.5 rounded-[16px] text-[14px] font-semibold transition-colors ${
+                scope === 'global'
+                  ? 'bg-[var(--surface)] text-[var(--ink)] linne-shadow'
+                  : 'text-[var(--muted)] hover:text-[var(--ink)]'
+              }`}
+            >
+              <Globe size={15} />
+              Alla globala
+            </button>
+          </div>
+        </div>
+      )}
+
       <div className="mt-4 flex gap-2 px-5">
         <div className="flex h-[50px] min-w-0 flex-1 items-center gap-2.5 rounded-2xl border border-[var(--line)] bg-[var(--surface)] px-3.5 linne-shadow">
           <Search size={18} className="shrink-0 text-[var(--muted)]" />
@@ -183,23 +267,25 @@ export function RecipesPage() {
           )}
         </div>
 
-        <button
-          type="button"
-          onClick={() => setFilterOpen((prev) => !prev)}
-          aria-label="Filtrera recept"
-          aria-expanded={filterOpen}
-          className="relative flex h-[50px] w-[50px] shrink-0 items-center justify-center rounded-2xl bg-[var(--ink)] text-[var(--bg)] transition-opacity hover:opacity-90"
-        >
-          <SlidersHorizontal size={19} />
-          {activeFilterCount > 0 && (
-            <span className="absolute -top-1.5 -right-1.5 flex h-5 min-w-5 items-center justify-center rounded-full bg-[var(--acc)] px-1 text-[11px] font-bold text-[var(--acc-ink)] ring-2 ring-[var(--bg)]">
-              {activeFilterCount}
-            </span>
-          )}
-        </button>
+        {scope === 'mine' && (
+          <button
+            type="button"
+            onClick={() => setFilterOpen((prev) => !prev)}
+            aria-label="Filtrera recept"
+            aria-expanded={filterOpen}
+            className="relative flex h-[50px] w-[50px] shrink-0 items-center justify-center rounded-2xl bg-[var(--ink)] text-[var(--bg)] transition-opacity hover:opacity-90"
+          >
+            <SlidersHorizontal size={19} />
+            {activeFilterCount > 0 && (
+              <span className="absolute -top-1.5 -right-1.5 flex h-5 min-w-5 items-center justify-center rounded-full bg-[var(--acc)] px-1 text-[11px] font-bold text-[var(--acc-ink)] ring-2 ring-[var(--bg)]">
+                {activeFilterCount}
+              </span>
+            )}
+          </button>
+        )}
       </div>
 
-      {filterOpen && (
+      {scope === 'mine' && filterOpen && (
         <div className="animate-br-rise linne-shadow mx-5 mt-3 rounded-[22px] border border-[var(--line)] bg-[var(--surface)] p-4">
           <div className="flex items-center justify-between">
             <span className="font-serif-editorial text-[22px] font-medium text-[var(--ink)]">
@@ -311,7 +397,7 @@ export function RecipesPage() {
         })}
       </div>
 
-      {collections.length > 0 && (
+      {scope === 'mine' && collections.length > 0 && (
         <div className="mt-2.5 flex flex-wrap items-center gap-2 px-5">
           {collections.map((col) => {
             const active = selectedCollectionId === col.id;
@@ -339,6 +425,117 @@ export function RecipesPage() {
         </div>
       )}
 
+      {scope === 'global' ? (
+        <div className="mt-3.5 px-5 pb-6">
+          <div className="flex items-center justify-between gap-2 text-[14px] text-[var(--muted)]">
+            <span>
+              {globalLoading
+                ? 'Söker bland globala recept...'
+                : `${globalTotal} anonyma recept hittades`}
+            </span>
+            <span className="inline-flex items-center gap-1 text-[12px]">
+              <Globe size={13} />
+              Dubbletter sammanslagna
+            </span>
+          </div>
+
+          {globalError && (
+            <div
+              role="alert"
+              className="mt-3 rounded-2xl bg-[var(--warn-soft)] px-4 py-3 text-[14px] font-medium text-[var(--warn-text)]"
+            >
+              {globalError}
+            </div>
+          )}
+
+          {globalLoading ? (
+            <div className="flex items-center justify-center gap-2 py-12 text-[var(--muted)]">
+              <Loader2 size={20} className="animate-spin text-[var(--acc)]" />
+              <span>Hämtar globala recept...</span>
+            </div>
+          ) : globalItems.length > 0 ? (
+            <div className="mt-2.5 flex flex-col gap-2.5">
+              {globalItems.map((item) => {
+                const totalMinutes =
+                  (item.prep_minutes ?? 0) + (item.cook_minutes ?? 0) || null;
+                const initials = getInitials(item.title);
+                const targetUrl =
+                  item.in_my_cookbook && item.my_recipe_id
+                    ? `/recept/${item.my_recipe_id}`
+                    : `/globalt/${item.id}`;
+
+                return (
+                  <Link
+                    key={item.id}
+                    to={targetUrl}
+                    className="linne-shadow flex gap-3.5 rounded-[20px] bg-[var(--surface)] p-2.5 text-left transition-colors hover:bg-[var(--surface2)]/40"
+                  >
+                    <div className="relative h-24 w-24 shrink-0 overflow-hidden rounded-[14px] bg-[var(--surface2)]">
+                      {item.image_url ? (
+                        <img
+                          src={item.image_url}
+                          alt={item.title}
+                          className="h-full w-full object-cover"
+                          loading="lazy"
+                        />
+                      ) : (
+                        <div className="flex h-full w-full items-center justify-center">
+                          <span className="font-serif-editorial flex h-[60px] w-[60px] items-center justify-center rounded-full border-[1.5px] border-[var(--line2)] text-[22px] italic text-[var(--muted)]">
+                            {initials}
+                          </span>
+                        </div>
+                      )}
+                    </div>
+
+                    <div className="flex min-w-0 flex-1 flex-col justify-center gap-1 pr-1">
+                      <h2 className="font-serif-editorial text-[20px] leading-[1.18] font-medium text-[var(--ink)]">
+                        {item.title}
+                      </h2>
+
+                      <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-[14px] text-[var(--muted)]">
+                        <span>{item.category}</span>
+                        {totalMinutes !== null && (
+                          <span className="inline-flex items-center gap-1 whitespace-nowrap">
+                            <Clock size={14} />
+                            {totalMinutes} min
+                          </span>
+                        )}
+                        <span className="whitespace-nowrap">
+                          {item.ingredient_count} ingr.
+                        </span>
+                      </div>
+
+                      <div className="flex flex-wrap items-center gap-2 text-[12px]">
+                        {item.in_my_cookbook && (
+                          <span className="inline-flex h-[22px] items-center gap-1 rounded-full bg-[var(--herb-soft)] px-2 font-bold text-[var(--herb-text)]">
+                            <Check size={11} strokeWidth={3} />
+                            I din kokbok
+                          </span>
+                        )}
+                        {item.duplicate_count > 1 && (
+                          <span className="text-[var(--muted)]">
+                            I {item.duplicate_count} kokböcker
+                          </span>
+                        )}
+                      </div>
+                    </div>
+                  </Link>
+                );
+              })}
+            </div>
+          ) : (
+            <div className="mt-6 rounded-[22px] border-[1.5px] border-dashed border-[var(--line2)] px-5 py-8 text-center">
+              <div className="font-serif-editorial text-[22px] text-[var(--ink)]">
+                Inga globala recept matchade sökningen
+              </div>
+              <p className="mt-1 text-[14px] text-[var(--muted)]">
+                Prova ett annat sökord eller byt kategori.
+              </p>
+            </div>
+          )}
+        </div>
+      ) : (
+      <>
       <div className="mt-3.5 flex flex-wrap items-center justify-between gap-2 px-5">
         <span className="text-[14px] text-[var(--muted)]">
           {loading
@@ -509,6 +706,21 @@ export function RecipesPage() {
               </Link>
             );
           })}
+
+          {isLiveSupabase && query.trim().length >= 2 && (
+            <button
+              type="button"
+              onClick={() => {
+                setScope('global');
+                setFilterOpen(false);
+              }}
+              className="mt-1 inline-flex h-11 w-full items-center justify-center gap-1.5 rounded-2xl border border-[var(--line2)] bg-[var(--surface)] px-4 text-[14px] font-semibold text-[var(--acc-text)] transition-colors hover:bg-[var(--surface2)]"
+            >
+              <Globe size={15} />
+              <span>Sök ”{query.trim()}” bland alla globala recept</span>
+              <ArrowRight size={15} />
+            </button>
+          )}
         </div>
       ) : !loading ? (
         <div className="mx-5 mt-6 rounded-[22px] border-[1.5px] border-dashed border-[var(--line2)] px-5 py-8 text-center">
@@ -525,16 +737,34 @@ export function RecipesPage() {
               Lägg till första receptet
             </Link>
           ) : (
-            <button
-              type="button"
-              onClick={clearAllFilters}
-              className="mt-3 h-11 rounded-full border border-[var(--line2)] bg-[var(--surface)] px-5 text-[15px] font-semibold text-[var(--ink)]"
-            >
-              Rensa filter och sökning
-            </button>
+            <div className="mt-3 flex flex-wrap justify-center gap-2">
+              <button
+                type="button"
+                onClick={clearAllFilters}
+                className="h-11 rounded-full border border-[var(--line2)] bg-[var(--surface)] px-5 text-[15px] font-semibold text-[var(--ink)]"
+              >
+                Rensa filter och sökning
+              </button>
+              {isLiveSupabase && query.trim().length >= 2 && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setScope('global');
+                    setFilterOpen(false);
+                  }}
+                  className="inline-flex h-11 items-center gap-1.5 rounded-full bg-[var(--acc)] px-5 text-[15px] font-semibold text-[var(--acc-ink)]"
+                >
+                  <Globe size={15} />
+                  <span>Sök ”{query.trim()}” globalt</span>
+                  <ArrowRight size={15} />
+                </button>
+              )}
+            </div>
           )}
         </div>
       ) : null}
+      </>
+      )}
 
       {fridgeOpen && (
         <FridgeSearchModal onClose={() => setFridgeOpen(false)} />

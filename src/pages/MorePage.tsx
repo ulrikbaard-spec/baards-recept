@@ -9,7 +9,9 @@ import {
   Download,
   Eye,
   EyeOff,
+  Globe,
   KeyRound,
+  Lock,
   LogOut,
   Mail,
   Pencil,
@@ -117,8 +119,9 @@ export function MorePage() {
     refreshHouseholds,
   } = useHouseholds();
   const { units, theme, setUnits, setTheme } = usePreferences();
-  const { recipes, metaMap, addRecipe } = useRecipes();
+  const { recipes, metaMap, addRecipe, setAllRecipesGlobal } = useRecipes();
   const { items: shoppingItems, uncheckedCount } = useShoppingList();
+  const [updatingGlobalAll, setUpdatingGlobalAll] = useState(false);
 
   const [exported, setExported] = useState(false);
   const backupInputRef = useRef<HTMLInputElement>(null);
@@ -915,6 +918,70 @@ export function MorePage() {
                 </div>
               </div>
             )}
+          </div>
+        )}
+        {/* Global delning för hela kokboken */}
+        {isOwner && isLiveSupabase && activeHousehold && recipes.length > 0 && (
+          <div className="linne-shadow mt-3 rounded-[22px] bg-[var(--surface)] p-4">
+            <div className="flex items-center gap-2 text-[14px] font-bold text-[var(--ink)]">
+              <Globe size={15} className="text-[var(--herb-text)]" />
+              <span>Global delning</span>
+            </div>
+            <p className="mt-1 text-[13px] leading-relaxed text-[var(--muted)]">
+              {recipes.filter((r) => r.is_global !== false).length} av{' '}
+              {recipes.length} recept delas globalt (anonymt — utan ditt namn
+              eller kokboksnamn).
+            </p>
+            <div className="mt-3 flex flex-wrap gap-2">
+              <button
+                type="button"
+                disabled={updatingGlobalAll}
+                onClick={() => {
+                  setUpdatingGlobalAll(true);
+                  setHhError(null);
+                  void setAllRecipesGlobal(true)
+                    .then((count) =>
+                      flashSuccess(`${count} recept delas nu globalt!`)
+                    )
+                    .catch((err) =>
+                      setHhError(
+                        err instanceof Error
+                          ? err.message
+                          : 'Kunde inte uppdatera global delning.'
+                      )
+                    )
+                    .finally(() => setUpdatingGlobalAll(false));
+                }}
+                className="inline-flex h-9 items-center gap-1.5 rounded-full bg-[var(--herb-soft)] px-3.5 text-[13px] font-semibold text-[var(--herb-text)] disabled:opacity-50"
+              >
+                <Globe size={14} />
+                Gör alla globala
+              </button>
+              <button
+                type="button"
+                disabled={updatingGlobalAll}
+                onClick={() => {
+                  setUpdatingGlobalAll(true);
+                  setHhError(null);
+                  void setAllRecipesGlobal(false)
+                    .then((count) =>
+                      flashSuccess(`${count} recept är nu privata.`)
+                    )
+                    .catch((err) =>
+                      setHhError(
+                        err instanceof Error
+                          ? err.message
+                          : 'Kunde inte uppdatera global delning.'
+                      )
+                    )
+                    .finally(() => setUpdatingGlobalAll(false));
+                }}
+                className="inline-flex h-9 items-center gap-1.5 rounded-full border border-[var(--line2)] bg-[var(--bg)] px-3.5 text-[13px] font-semibold text-[var(--ink)] disabled:opacity-50"
+              >
+                <Lock size={14} />
+                Gör alla privata
+              </button>
+            </div>
           </div>
         )}
       </section>

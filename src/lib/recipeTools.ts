@@ -159,6 +159,8 @@ export function buildCopyDraftFromRecipe(recipe: Recipe): RecipeDraft {
     image_url: recipe.image_path ? null : recipe.image_url,
     image_path: null,
     notes: recipe.notes,
+    is_global: false,
+    origin_recipe_id: recipe.origin_recipe_id ?? recipe.id,
     ingredients: recipe.ingredients.map((ing, idx) => ({
       group_name: ing.group_name,
       quantity: ing.quantity,

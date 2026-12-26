@@ -14,8 +14,10 @@ import {
   createRecipe,
   deleteRecipe,
   fetchRecipes,
+  setAllHouseholdRecipesGlobal,
   updateRecipe,
   updateRecipeDisplayServings,
+  updateRecipeGlobalFlag,
 } from '@/services/recipes';
 import {
   deleteCookLogEntry,
@@ -52,6 +54,8 @@ interface RecipesContextValue {
     recipeId: string,
     displayServings: number | null
   ) => Promise<void>;
+  setRecipeGlobal: (recipeId: string, isGlobal: boolean) => Promise<void>;
+  setAllRecipesGlobal: (isGlobal: boolean) => Promise<number>;
   markCookedToday: (recipeId: string, cookedAtIso?: string) => Promise<void>;
   removeCookLog: (logId: string) => Promise<void>;
   refresh: () => Promise<void>;
@@ -254,6 +258,42 @@ export function RecipesProvider({ children }: { children: React.ReactNode }) {
     [recipes]
   );
 
+  const setRecipeGlobal = useCallback(
+    async (recipeId: string, isGlobal: boolean) => {
+      const previous = recipes;
+      setRecipes((prev) =>
+        prev.map((r) => (r.id === recipeId ? { ...r, is_global: isGlobal } : r))
+      );
+      try {
+        await updateRecipeGlobalFlag(recipeId, isGlobal);
+      } catch (err) {
+        setRecipes(previous);
+        throw err;
+      }
+    },
+    [recipes]
+  );
+
+  const setAllRecipesGlobal = useCallback(
+    async (isGlobal: boolean): Promise<number> => {
+      if (isLiveSupabase && !activeHouseholdId) {
+        throw new Error('Ingen aktiv kokbok vald.');
+      }
+      const previous = recipes;
+      setRecipes((prev) => prev.map((r) => ({ ...r, is_global: isGlobal })));
+      try {
+        return await setAllHouseholdRecipesGlobal(
+          activeHouseholdId ?? '',
+          isGlobal
+        );
+      } catch (err) {
+        setRecipes(previous);
+        throw err;
+      }
+    },
+    [activeHouseholdId, isLiveSupabase, recipes]
+  );
+
   const markCookedToday = useCallback(
     async (recipeId: string, cookedAtIso?: string) => {
       const email = member?.email.toLowerCase();
@@ -297,6 +337,8 @@ export function RecipesProvider({ children }: { children: React.ReactNode }) {
         setRecipeTried,
         setRecipePersonalNote,
         setRecipeDisplayServings,
+        setRecipeGlobal,
+        setAllRecipesGlobal,
         markCookedToday,
         removeCookLog,
         refresh,

@@ -12,6 +12,7 @@ import { ShoppingListProvider } from '@/hooks/useShoppingList';
 import { RETURN_TO_STORAGE_KEY, sanitizeReturnTo } from '@/lib/navigation';
 import { AcceptInvitePage } from '@/pages/AcceptInvitePage';
 import { AdminPage } from '@/pages/AdminPage';
+import { GlobalRecipePage } from '@/pages/GlobalRecipePage';
 import { GroceryPage } from '@/pages/GroceryPage';
 import { ImportPage } from '@/pages/ImportPage';
 import { LoginPage } from '@/pages/LoginPage';
@@ -106,6 +107,14 @@ export function App() {
                 element={
                   <ProtectedApp>
                     <RecipeDetailPage />
+                  </ProtectedApp>
+                }
+              />
+              <Route
+                path="/globalt/:id"
+                element={
+                  <ProtectedApp>
+                    <GlobalRecipePage />
                   </ProtectedApp>
                 }
               />

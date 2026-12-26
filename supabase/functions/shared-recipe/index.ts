@@ -44,6 +44,7 @@ interface StepRow {
 
 interface RecipeRow {
   id: string;
+  origin_recipe_id?: string | null;
   title: string;
   category: string;
   tags: string[] | null;
@@ -183,7 +184,7 @@ Deno.serve(async (req) => {
       const { data: origData, error: origErr } = await adminClient
         .from('recipes')
         .select(
-          'id, title, category, tags, servings, display_servings, prep_minutes, cook_minutes, source_name, source_url, image_path, external_image_url, notes, recipe_ingredients(id, group_name, quantity, quantity_max, unit, item, note, original_text, sort_order), recipe_steps(id, step_number, instruction, duration_minutes)'
+          'id, origin_recipe_id, title, category, tags, servings, display_servings, prep_minutes, cook_minutes, source_name, source_url, image_path, external_image_url, notes, recipe_ingredients(id, group_name, quantity, quantity_max, unit, item, note, original_text, sort_order), recipe_steps(id, step_number, instruction, duration_minutes)'
         )
         .eq('id', link.recipe_id)
         .maybeSingle();
@@ -215,6 +216,8 @@ Deno.serve(async (req) => {
         id: newRecipeId,
         household_id: targetHouseholdId,
         created_by: userId,
+        origin_recipe_id: orig.origin_recipe_id ?? orig.id,
+        is_global: false,
         title: orig.title,
         category: orig.category,
         tags: Array.isArray(orig.tags) ? orig.tags : [],
@@ -320,7 +323,7 @@ Deno.serve(async (req) => {
       const { data: origData, error: origErr } = await adminClient
         .from('recipes')
         .select(
-          'id, title, category, tags, servings, display_servings, prep_minutes, cook_minutes, source_name, source_url, image_path, external_image_url, notes, recipe_ingredients(id, group_name, quantity, quantity_max, unit, item, note, original_text, sort_order), recipe_steps(id, step_number, instruction, duration_minutes)'
+          'id, origin_recipe_id, title, category, tags, servings, display_servings, prep_minutes, cook_minutes, source_name, source_url, image_path, external_image_url, notes, recipe_ingredients(id, group_name, quantity, quantity_max, unit, item, note, original_text, sort_order), recipe_steps(id, step_number, instruction, duration_minutes)'
         )
         .eq('id', link.recipe_id)
         .maybeSingle();

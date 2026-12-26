@@ -10,10 +10,12 @@ import {
   ChevronDown,
   Clock,
   Copy,
+  Globe,
   Heart,
   Info,
   Languages,
   Link2,
+  Lock,
   Pencil,
   Printer,
   Share2,
@@ -98,6 +100,7 @@ export function RecipeDetailPage() {
     setRecipeTried,
     setRecipePersonalNote,
     setRecipeDisplayServings,
+    setRecipeGlobal,
     markCookedToday,
     removeCookLog,
   } = useRecipes();
@@ -575,6 +578,45 @@ export function RecipeDetailPage() {
             <Printer size={14} />
             Skriv ut
           </button>
+
+          {isLiveSupabase && (
+            <button
+              type="button"
+              onClick={() => {
+                const next = !(recipe.is_global !== false);
+                setStateError(null);
+                void setRecipeGlobal(recipe.id, next).catch((err) =>
+                  setStateError(
+                    err instanceof Error
+                      ? err.message
+                      : 'Kunde inte ändra global delning.'
+                  )
+                );
+              }}
+              className={`inline-flex h-9 items-center gap-1.5 rounded-full border px-3.5 text-[13px] font-semibold transition-colors ${
+                recipe.is_global !== false
+                  ? 'border-[var(--herb)] bg-[var(--herb-soft)] text-[var(--herb-text)]'
+                  : 'border-[var(--line2)] bg-[var(--surface)] text-[var(--muted)] hover:bg-[var(--surface2)] hover:text-[var(--ink)]'
+              }`}
+              title={
+                recipe.is_global !== false
+                  ? 'Delas anonymt med alla inloggade – klicka för att göra privat'
+                  : 'Endast synligt i din kokbok – klicka för att dela globalt'
+              }
+            >
+              {recipe.is_global !== false ? (
+                <>
+                  <Globe size={14} />
+                  Delas globalt
+                </>
+              ) : (
+                <>
+                  <Lock size={14} />
+                  Privat
+                </>
+              )}
+            </button>
+          )}
 
           {otherHouseholds.length > 0 && (
             <button

@@ -33,6 +33,8 @@ export interface Recipe {
   image_url: string | null;
   image_path?: string | null;
   notes: string | null;
+  is_global?: boolean;
+  origin_recipe_id?: string | null;
   ingredients: RecipeIngredient[];
   steps: RecipeStep[];
   created_by: string | null;
@@ -54,6 +56,8 @@ export interface RecipeDraft {
   image_path?: string | null;
   imageFile?: Blob | null;
   notes: string | null;
+  is_global?: boolean;
+  origin_recipe_id?: string | null;
   ingredients: Omit<RecipeIngredient, 'id'>[];
   steps: Omit<RecipeStep, 'id'>[];
 }

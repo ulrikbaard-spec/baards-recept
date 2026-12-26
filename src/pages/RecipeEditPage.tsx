@@ -7,6 +7,7 @@ import {
   ArrowUp,
   CheckCircle2,
   ClipboardPaste,
+  Globe,
   ImagePlus,
   Plus,
   Sparkles,
@@ -102,6 +103,7 @@ export function RecipeEditPage() {
   const [sourceName, setSourceName] = useState('');
   const [sourceUrl, setSourceUrl] = useState('');
   const [notes, setNotes] = useState('');
+  const [isGlobal, setIsGlobal] = useState(true);
   const [imageUrl, setImageUrl] = useState<string | null>(null);
   const [imagePath, setImagePath] = useState<string | null>(null);
   const [imageFile, setImageFile] = useState<Blob | null>(null);
@@ -140,6 +142,7 @@ export function RecipeEditPage() {
     setSourceName(draft.source_name ?? '');
     setSourceUrl(draft.source_url ?? '');
     setNotes(draft.notes ?? '');
+    setIsGlobal(draft.is_global !== false);
     setImageUrl(draft.image_url);
     setImagePath(draft.image_path ?? null);
     setImageFile(draft.imageFile ?? null);
@@ -215,6 +218,7 @@ export function RecipeEditPage() {
     setSourceName(existing.source_name ?? '');
     setSourceUrl(existing.source_url ?? '');
     setNotes(existing.notes ?? '');
+    setIsGlobal(existing.is_global !== false);
     setImageUrl(existing.image_url);
     setImagePath(existing.image_path ?? null);
     setImageFile(null);
@@ -381,6 +385,7 @@ export function RecipeEditPage() {
         image_path: imagePath,
         imageFile,
         notes: notes.trim() || null,
+        is_global: isGlobal,
         ingredients: cleanedIngredients,
         steps: cleanedSteps,
       };
@@ -994,6 +999,25 @@ export function RecipeEditPage() {
             />
           </div>
         </section>
+
+        <label className="linne-shadow flex cursor-pointer items-start gap-3 rounded-[20px] border border-[var(--line)] bg-[var(--surface)] p-4">
+          <input
+            type="checkbox"
+            checked={isGlobal}
+            onChange={(e) => setIsGlobal(e.target.checked)}
+            className="mt-0.5 h-5 w-5 shrink-0 accent-[var(--acc)]"
+          />
+          <div className="min-w-0 flex-1">
+            <div className="flex items-center gap-1.5 text-[15px] font-bold text-[var(--ink)]">
+              <Globe size={16} className="text-[var(--herb-text)]" />
+              <span>Dela receptet globalt (anonymt)</span>
+            </div>
+            <p className="mt-0.5 text-[13px] leading-relaxed text-[var(--muted)]">
+              Andra inloggade kan söka och spara receptet utan att se ditt namn
+              eller din kokbok.
+            </p>
+          </div>
+        </label>
 
         {error && (
           <div

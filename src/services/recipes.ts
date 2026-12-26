@@ -40,6 +40,8 @@ interface SupabaseRecipeRow {
   image_path: string | null;
   external_image_url: string | null;
   notes: string | null;
+  is_global?: boolean | null;
+  origin_recipe_id?: string | null;
   created_at: string;
   updated_at: string;
   recipe_ingredients?: SupabaseIngredientRow[];
@@ -132,6 +134,8 @@ async function mapSupabaseRow(row: SupabaseRecipeRow): Promise<Recipe> {
     image_url: imageUrl,
     image_path: row.image_path,
     notes: row.notes,
+    is_global: row.is_global !== false,
+    origin_recipe_id: row.origin_recipe_id ?? null,
     ingredients,
     steps,
     created_by: row.created_by,
@@ -162,6 +166,8 @@ function draftToLocalRecipe(
     image_url: draft.image_url,
     image_path: draft.image_path ?? null,
     notes: draft.notes,
+    is_global: draft.is_global ?? true,
+    origin_recipe_id: draft.origin_recipe_id ?? null,
     ingredients: draft.ingredients.map((ing, idx) => ({
       ...ing,
       id: makeId(),
@@ -287,6 +293,8 @@ export async function createRecipe(
       image_path: imagePath,
       external_image_url: externalUrl,
       notes: draft.notes,
+      is_global: draft.is_global ?? true,
+      origin_recipe_id: draft.origin_recipe_id ?? null,
     })
     .select('*')
     .single();
@@ -385,6 +393,7 @@ export async function updateRecipe(
       image_path: imagePath,
       external_image_url: externalUrl,
       notes: draft.notes,
+      is_global: draft.is_global ?? true,
       updated_at: new Date().toISOString(),
     })
     .eq('id', id);
@@ -463,6 +472,63 @@ export async function updateRecipeDisplayServings(
       `Kunde inte spara standardportioner: ${error.message}`
     );
   }
+}
+
+export async function updateRecipeGlobalFlag(
+  id: string,
+  isGlobal: boolean
+): Promise<void> {
+  const now = new Date().toISOString();
+
+  if (!isSupabaseConfigured || !supabase) {
+    const existing = loadLocalRecipes();
+    saveLocalRecipes(
+      existing.map((r) =>
+        r.id === id ? { ...r, is_global: isGlobal, updated_at: now } : r
+      )
+    );
+    return;
+  }
+
+  const { error } = await supabase
+    .from('recipes')
+    .update({ is_global: isGlobal, updated_at: now })
+    .eq('id', id);
+
+  if (error) {
+    throw new Error(
+      `Kunde inte uppdatera global delning: ${error.message}`
+    );
+  }
+}
+
+export async function setAllHouseholdRecipesGlobal(
+  householdId: string,
+  isGlobal: boolean
+): Promise<number> {
+  const now = new Date().toISOString();
+
+  if (!isSupabaseConfigured || !supabase) {
+    const existing = loadLocalRecipes();
+    saveLocalRecipes(
+      existing.map((r) => ({ ...r, is_global: isGlobal, updated_at: now }))
+    );
+    return existing.length;
+  }
+
+  const { data, error } = await supabase
+    .from('recipes')
+    .update({ is_global: isGlobal, updated_at: now })
+    .eq('household_id', householdId)
+    .select('id');
+
+  if (error) {
+    throw new Error(
+      `Kunde inte uppdatera global delning för kokboken: ${error.message}`
+    );
+  }
+
+  return (data ?? []).length;
 }
 
 export async function deleteRecipe(id: string): Promise<void> {
