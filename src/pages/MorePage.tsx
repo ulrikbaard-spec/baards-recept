@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Check, Download, LogOut, Plus, Smartphone, Upload, Users, X } from 'lucide-react';
+import { Check, Download, KeyRound, LogOut, Plus, Smartphone, Upload, Users, X } from 'lucide-react';
 import { ALLOWED_MEMBERS, FAMILY_NAME } from '@/config/family';
 import { useAuth } from '@/hooks/useAuth';
 import {
@@ -39,7 +39,7 @@ const THEME_OPTIONS: readonly { value: ThemePreference; label: string }[] = [
 ];
 
 export function MorePage() {
-  const { member, isLiveSupabase, signOut } = useAuth();
+  const { member, isLiveSupabase, updatePassword, signOut } = useAuth();
   const { units, theme, setUnits, setTheme } = usePreferences();
   const { recipes, metaMap, addRecipe } = useRecipes();
   const { items: shoppingItems, uncheckedCount } = useShoppingList();
@@ -54,6 +54,12 @@ export function MorePage() {
     readPantryStaples()
   );
   const [newStapleText, setNewStapleText] = useState('');
+  const [changePwOpen, setChangePwOpen] = useState(false);
+  const [newPassword, setNewPassword] = useState('');
+  const [confirmNewPassword, setConfirmNewPassword] = useState('');
+  const [savingPw, setSavingPw] = useState(false);
+  const [pwError, setPwError] = useState<string | null>(null);
+  const [pwSaved, setPwSaved] = useState(false);
   const [aiUsage, setAiUsage] = useState<MonthlyAiUsage | null>(null);
   const [installPrompt, setInstallPrompt] =
     useState<BeforeInstallPromptEvent | null>(null);
@@ -471,6 +477,89 @@ export function MorePage() {
                 : 'Lokalt förhandsvisningsläge (ingen .env ännu)'}
             </div>
           </div>
+
+          {isLiveSupabase && (
+            <div className="border-b border-[var(--line)]">
+              <button
+                type="button"
+                onClick={() => {
+                  setChangePwOpen((prev) => !prev);
+                  setPwError(null);
+                  setPwSaved(false);
+                }}
+                className="flex h-14 w-full items-center gap-2.5 px-4 text-left text-[16px] font-semibold text-[var(--ink)] transition-colors hover:bg-[var(--surface2)]"
+              >
+                <KeyRound size={18} className="text-[var(--acc)]" />
+                Byt lösenord
+              </button>
+
+              {changePwOpen && (
+                <form
+                  onSubmit={(e) => {
+                    e.preventDefault();
+                    setPwError(null);
+                    setPwSaved(false);
+                    if (newPassword.length < 6) {
+                      setPwError('Lösenordet måste vara minst 6 tecken.');
+                      return;
+                    }
+                    if (newPassword !== confirmNewPassword) {
+                      setPwError('Lösenorden stämmer inte överens.');
+                      return;
+                    }
+                    setSavingPw(true);
+                    void updatePassword(newPassword)
+                      .then((res) => {
+                        if (!res.ok) {
+                          setPwError(res.error || 'Kunde inte byta lösenord.');
+                          return;
+                        }
+                        setPwSaved(true);
+                        setNewPassword('');
+                        setConfirmNewPassword('');
+                      })
+                      .finally(() => setSavingPw(false));
+                  }}
+                  className="space-y-2.5 px-4 pb-4"
+                >
+                  <input
+                    type="password"
+                    autoComplete="new-password"
+                    placeholder="Nytt lösenord (minst 6 tecken)"
+                    value={newPassword}
+                    onChange={(e) => setNewPassword(e.target.value)}
+                    className="h-11 w-full rounded-xl border border-[var(--line2)] bg-[var(--bg)] px-3 text-[14px] text-[var(--ink)] outline-none placeholder:text-[var(--muted)]"
+                  />
+                  <input
+                    type="password"
+                    autoComplete="new-password"
+                    placeholder="Bekräfta nytt lösenord"
+                    value={confirmNewPassword}
+                    onChange={(e) => setConfirmNewPassword(e.target.value)}
+                    className="h-11 w-full rounded-xl border border-[var(--line2)] bg-[var(--bg)] px-3 text-[14px] text-[var(--ink)] outline-none placeholder:text-[var(--muted)]"
+                  />
+                  {pwError && (
+                    <p className="text-[13px] font-medium text-[var(--warn-text)]">
+                      {pwError}
+                    </p>
+                  )}
+                  {pwSaved && (
+                    <p className="text-[13px] font-semibold text-[var(--herb-text)]">
+                      Lösenordet är uppdaterat!
+                    </p>
+                  )}
+                  <button
+                    type="submit"
+                    disabled={savingPw}
+                    className="h-10 rounded-full bg-[var(--acc)] px-5 text-[14px] font-semibold text-[var(--acc-ink)] disabled:opacity-60"
+                  >
+                    {savingPw ? 'Sparar...' : 'Spara lösenord'}
+                  </button>
+                </form>
+              )}
+            </div>
+          )}
+
           <button
             type="button"
             onClick={() => void signOut()}

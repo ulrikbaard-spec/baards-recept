@@ -35,6 +35,23 @@ export const ALLOWED_MEMBERS: readonly FamilyMember[] = [
   { email: 'wilma@baard.se', name: 'Wilma', initial: 'W', avatarBg: '#F0DFD3' },
 ] as const;
 
+const AVATAR_COLORS = [
+  '#E6D6C7',
+  '#D8E3D5',
+  '#DFD8E8',
+  '#F0DFD3',
+  '#D6E1E8',
+  '#ECE2CC',
+] as const;
+
+export function pickAvatarColor(seed: string): string {
+  let hash = 0;
+  for (let i = 0; i < seed.length; i += 1) {
+    hash = (hash * 31 + seed.charCodeAt(i)) | 0;
+  }
+  return AVATAR_COLORS[Math.abs(hash) % AVATAR_COLORS.length];
+}
+
 export function normalizeEmail(email: string): string {
   return email.trim().toLowerCase();
 }

@@ -1,13 +1,15 @@
 import React from 'react';
 import { BrowserRouter, Navigate, Route, Routes, useLocation } from 'react-router-dom';
 import { AppShell } from '@/components/AppShell';
-import { RETURN_TO_STORAGE_KEY, sanitizeReturnTo } from '@/lib/navigation';
+import { ForcePasswordChangeScreen } from '@/components/ForcePasswordChangeScreen';
 import { AuthProvider, useAuth } from '@/hooks/useAuth';
 import { CollectionsProvider } from '@/hooks/useCollections';
 import { MealPlanProvider } from '@/hooks/useMealPlan';
 import { PreferencesProvider } from '@/hooks/usePreferences';
 import { RecipesProvider } from '@/hooks/useRecipes';
 import { ShoppingListProvider } from '@/hooks/useShoppingList';
+import { RETURN_TO_STORAGE_KEY, sanitizeReturnTo } from '@/lib/navigation';
+import { AcceptInvitePage } from '@/pages/AcceptInvitePage';
 import { GroceryPage } from '@/pages/GroceryPage';
 import { ImportPage } from '@/pages/ImportPage';
 import { LoginPage } from '@/pages/LoginPage';
@@ -16,9 +18,10 @@ import { MorePage } from '@/pages/MorePage';
 import { RecipeDetailPage } from '@/pages/RecipeDetailPage';
 import { RecipeEditPage } from '@/pages/RecipeEditPage';
 import { RecipesPage } from '@/pages/RecipesPage';
+import { ResetPasswordPage } from '@/pages/ResetPasswordPage';
 
 function ProtectedApp({ children }: { children: React.ReactNode }) {
-  const { member, loading } = useAuth();
+  const { member, loading, isLiveSupabase, mustChangePassword } = useAuth();
   const location = useLocation();
 
   if (loading) {
@@ -49,6 +52,10 @@ function ProtectedApp({ children }: { children: React.ReactNode }) {
     return <Navigate to="/logga-in" replace />;
   }
 
+  if (isLiveSupabase && mustChangePassword) {
+    return <ForcePasswordChangeScreen />;
+  }
+
   return <AppShell>{children}</AppShell>;
 }
 
@@ -63,6 +70,8 @@ export function App() {
               <BrowserRouter basename={import.meta.env.BASE_URL}>
             <Routes>
               <Route path="/logga-in" element={<LoginPage />} />
+              <Route path="/bjud-in/:token" element={<AcceptInvitePage />} />
+              <Route path="/aterstall-losenord" element={<ResetPasswordPage />} />
               <Route
                 path="/"
                 element={
