@@ -4,6 +4,7 @@ import { AppShell } from '@/components/AppShell';
 import { ForcePasswordChangeScreen } from '@/components/ForcePasswordChangeScreen';
 import { AuthProvider, useAuth } from '@/hooks/useAuth';
 import { CollectionsProvider } from '@/hooks/useCollections';
+import { HouseholdsProvider } from '@/hooks/useHouseholds';
 import { MealPlanProvider } from '@/hooks/useMealPlan';
 import { PreferencesProvider } from '@/hooks/usePreferences';
 import { RecipesProvider } from '@/hooks/useRecipes';
@@ -63,11 +64,12 @@ export function App() {
   return (
     <PreferencesProvider>
       <AuthProvider>
-        <RecipesProvider>
-          <CollectionsProvider>
-            <ShoppingListProvider>
-            <MealPlanProvider>
-              <BrowserRouter basename={import.meta.env.BASE_URL}>
+        <HouseholdsProvider>
+          <RecipesProvider>
+            <CollectionsProvider>
+              <ShoppingListProvider>
+              <MealPlanProvider>
+                <BrowserRouter basename={import.meta.env.BASE_URL}>
             <Routes>
               <Route path="/logga-in" element={<LoginPage />} />
               <Route path="/bjud-in/:token" element={<AcceptInvitePage />} />
@@ -147,10 +149,11 @@ export function App() {
               <Route path="*" element={<Navigate to="/" replace />} />
             </Routes>
           </BrowserRouter>
-            </MealPlanProvider>
-          </ShoppingListProvider>
-          </CollectionsProvider>
-        </RecipesProvider>
+              </MealPlanProvider>
+            </ShoppingListProvider>
+            </CollectionsProvider>
+          </RecipesProvider>
+        </HouseholdsProvider>
       </AuthProvider>
     </PreferencesProvider>
   );

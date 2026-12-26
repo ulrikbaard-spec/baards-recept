@@ -34,7 +34,10 @@ function saveLocalArray<T>(key: string, items: T[]): void {
   }
 }
 
-export async function fetchWeekMealData(weekStart: string): Promise<{
+export async function fetchWeekMealData(
+  weekStart: string,
+  householdId: string | null
+): Promise<{
   entries: MealPlanEntry[];
   wishes: MealWish[];
 }> {
@@ -50,17 +53,22 @@ export async function fetchWeekMealData(weekStart: string): Promise<{
         .sort((a, b) => a.created_at.localeCompare(b.created_at)),
     };
   }
+  if (!householdId) {
+    return { entries: [], wishes: [] };
+  }
 
   const [entriesRes, wishesRes] = await Promise.all([
     supabase
       .from('meal_plan_entries')
       .select('*')
+      .eq('household_id', householdId)
       .eq('week_start', weekStart)
       .order('day_of_week', { ascending: true })
       .order('created_at', { ascending: true }),
     supabase
       .from('meal_wishes')
       .select('*')
+      .eq('household_id', householdId)
       .eq('week_start', weekStart)
       .order('created_at', { ascending: true }),
   ]);
@@ -84,7 +92,8 @@ export async function fetchWeekMealData(weekStart: string): Promise<{
 
 export async function insertMealPlanEntry(
   input: NewMealPlanEntryInput,
-  userEmail: string
+  userEmail: string,
+  householdId: string | null
 ): Promise<MealPlanEntry> {
   const email = userEmail.trim().toLowerCase();
   const servings = Math.min(20, Math.max(1, Math.round(input.servings ?? 4)));
@@ -110,9 +119,14 @@ export async function insertMealPlanEntry(
     return entry;
   }
 
+  if (!householdId) {
+    throw new Error('Ingen aktiv kokbok vald.');
+  }
+
   const { data, error } = await supabase
     .from('meal_plan_entries')
     .insert({
+      household_id: householdId,
       week_start: input.week_start,
       day_of_week: input.day_of_week,
       recipe_id: input.recipe_id ?? null,
@@ -183,7 +197,10 @@ export async function deleteMealPlanEntry(id: string): Promise<void> {
   }
 }
 
-export async function clearWeekMealEntries(weekStart: string): Promise<void> {
+export async function clearWeekMealEntries(
+  weekStart: string,
+  householdId: string | null
+): Promise<void> {
   if (!isSupabaseConfigured || !supabase) {
     const existing = readLocalArray<MealPlanEntry>(LOCAL_ENTRIES_KEY);
     saveLocalArray(
@@ -192,10 +209,12 @@ export async function clearWeekMealEntries(weekStart: string): Promise<void> {
     );
     return;
   }
+  if (!householdId) return;
 
   const { error } = await supabase
     .from('meal_plan_entries')
     .delete()
+    .eq('household_id', householdId)
     .eq('week_start', weekStart);
 
   if (error) {
@@ -207,7 +226,8 @@ export async function toggleMealWishInStore(
   weekStart: string,
   recipeId: string,
   userEmail: string,
-  currentlyWished: boolean
+  currentlyWished: boolean,
+  householdId: string | null
 ): Promise<void> {
   const email = userEmail.trim().toLowerCase();
 
@@ -238,10 +258,15 @@ export async function toggleMealWishInStore(
     return;
   }
 
+  if (!householdId) {
+    throw new Error('Ingen aktiv kokbok vald.');
+  }
+
   if (currentlyWished) {
     const { error } = await supabase
       .from('meal_wishes')
       .delete()
+      .eq('household_id', householdId)
       .eq('week_start', weekStart)
       .eq('recipe_id', recipeId)
       .eq('user_email', email);
@@ -252,11 +277,12 @@ export async function toggleMealWishInStore(
   } else {
     const { error } = await supabase.from('meal_wishes').upsert(
       {
+        household_id: householdId,
         week_start: weekStart,
         recipe_id: recipeId,
         user_email: email,
       },
-      { onConflict: 'week_start,recipe_id,user_email' }
+      { onConflict: 'household_id,week_start,recipe_id,user_email' }
     );
 
     if (error) {

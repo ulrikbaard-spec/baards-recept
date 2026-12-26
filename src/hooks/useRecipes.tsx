@@ -7,6 +7,7 @@ import React, {
   useState,
 } from 'react';
 import { useAuth } from '@/hooks/useAuth';
+import { useHouseholds } from '@/hooks/useHouseholds';
 import { buildRecipeMetaMap, EMPTY_RECIPE_META } from '@/lib/recipeMeta';
 import {
   createRecipe,
@@ -54,7 +55,8 @@ interface RecipesContextValue {
 const RecipesContext = createContext<RecipesContextValue | null>(null);
 
 export function RecipesProvider({ children }: { children: React.ReactNode }) {
-  const { member } = useAuth();
+  const { member, isLiveSupabase } = useAuth();
+  const { activeHouseholdId, loading: householdsLoading } = useHouseholds();
   const [recipes, setRecipes] = useState<Recipe[]>([]);
   const [userStates, setUserStates] = useState<RecipeUserState[]>([]);
   const [cookLogs, setCookLogs] = useState<CookLogEntry[]>([]);
@@ -62,13 +64,23 @@ export function RecipesProvider({ children }: { children: React.ReactNode }) {
   const [error, setError] = useState<string | null>(null);
 
   const refresh = useCallback(async () => {
+    if (isLiveSupabase && householdsLoading) return;
+    if (isLiveSupabase && !activeHouseholdId) {
+      setRecipes([]);
+      setUserStates([]);
+      setCookLogs([]);
+      setError(null);
+      setLoading(false);
+      return;
+    }
+
     setLoading(true);
     setError(null);
     try {
-      const [list, stateData] = await Promise.all([
-        fetchRecipes(),
-        fetchAllRecipeState(),
-      ]);
+      const list = await fetchRecipes(activeHouseholdId);
+      const stateData = await fetchAllRecipeState(
+        isLiveSupabase ? list.map((r) => r.id) : undefined
+      );
       setRecipes(list);
       setUserStates(stateData.states);
       setCookLogs(stateData.logs);
@@ -77,11 +89,11 @@ export function RecipesProvider({ children }: { children: React.ReactNode }) {
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [activeHouseholdId, householdsLoading, isLiveSupabase]);
 
   useEffect(() => {
     void refresh();
-  }, [member?.email, refresh]);
+  }, [member?.email, activeHouseholdId, householdsLoading, refresh]);
 
   const metaMap = useMemo(
     () => buildRecipeMetaMap(userStates, cookLogs),
@@ -100,18 +112,25 @@ export function RecipesProvider({ children }: { children: React.ReactNode }) {
 
   const addRecipe = useCallback(
     async (draft: RecipeDraft) => {
-      const created = await createRecipe(draft, member?.email ?? null);
+      const created = await createRecipe(
+        draft,
+        member?.email ?? null,
+        activeHouseholdId
+      );
       setRecipes((prev) => [created, ...prev]);
       return created;
     },
-    [member?.email]
+    [activeHouseholdId, member?.email]
   );
 
-  const editRecipe = useCallback(async (id: string, draft: RecipeDraft) => {
-    const updated = await updateRecipe(id, draft);
-    setRecipes((prev) => prev.map((r) => (r.id === id ? updated : r)));
-    return updated;
-  }, []);
+  const editRecipe = useCallback(
+    async (id: string, draft: RecipeDraft) => {
+      const updated = await updateRecipe(id, draft, activeHouseholdId);
+      setRecipes((prev) => prev.map((r) => (r.id === id ? updated : r)));
+      return updated;
+    },
+    [activeHouseholdId]
+  );
 
   const removeRecipe = useCallback(async (id: string) => {
     await deleteRecipe(id);

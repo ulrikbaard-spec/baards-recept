@@ -3,6 +3,7 @@ import { Link, useNavigate, useParams } from 'react-router-dom';
 import { CheckCircle2, Eye, EyeOff, MailOpen, UserPlus } from 'lucide-react';
 import { BrandMark } from '@/components/BrandMark';
 import { useAuth } from '@/hooks/useAuth';
+import { useHouseholds } from '@/hooks/useHouseholds';
 import {
   acceptInvite,
   inspectInvite,
@@ -13,6 +14,7 @@ export function AcceptInvitePage() {
   const { token = '' } = useParams<{ token: string }>();
   const navigate = useNavigate();
   const { member, loading: authLoading, signInWithEmail, refreshProfile } = useAuth();
+  const { refreshHouseholds } = useHouseholds();
 
   const [inspection, setInspection] = useState<InviteInspection | null>(null);
   const [inspecting, setInspecting] = useState(true);
@@ -48,6 +50,7 @@ export function AcceptInvitePage() {
       return;
     }
     await refreshProfile();
+    await refreshHouseholds();
     setJoinedName(res.householdName ?? inspection?.householdName ?? 'kokboken');
   };
 

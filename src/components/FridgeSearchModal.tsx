@@ -1,9 +1,9 @@
 import React, { useMemo, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { ArrowRight, Plus, Refrigerator, Sparkles, X } from 'lucide-react';
+import { useHouseholds } from '@/hooks/useHouseholds';
 import { useRecipes } from '@/hooks/useRecipes';
 import { matchRecipesByFridge, parseFridgeInput } from '@/lib/fridgeMatch';
-import { readPantryStaples } from '@/lib/pantry';
 import { suggestFridgeRecipesWithAi } from '@/services/importRecipe';
 import type { RecipeDraft } from '@/types/recipe';
 
@@ -13,6 +13,7 @@ interface FridgeSearchModalProps {
 
 export function FridgeSearchModal({ onClose }: FridgeSearchModalProps) {
   const navigate = useNavigate();
+  const { activePantryStaples } = useHouseholds();
   const { recipes } = useRecipes();
 
   const [inputText, setInputText] = useState('');
@@ -21,7 +22,7 @@ export function FridgeSearchModal({ onClose }: FridgeSearchModalProps) {
   const [aiSuggestions, setAiSuggestions] = useState<RecipeDraft[]>([]);
   const [aiError, setAiError] = useState<string | null>(null);
 
-  const pantryStaples = useMemo(() => readPantryStaples(), []);
+  const pantryStaples = activePantryStaples;
 
   const localMatches = useMemo(
     () => matchRecipesByFridge(recipes, fridgeItems, pantryStaples),

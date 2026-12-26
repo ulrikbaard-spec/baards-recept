@@ -1,6 +1,7 @@
 import { formatQuantity } from '@/lib/scaling';
 import { convertAmount } from '@/lib/units';
 import {
+  resolveAisleForHousehold,
   SHOPPING_AISLES,
   type NewShoppingItemInput,
   type ShoppingAisle,
@@ -127,20 +128,28 @@ export function normalizeUnitForMerge(unit: string | null): string {
 
 export function classifyAisle(
   itemName: string,
-  cache?: Record<string, ShoppingAisle>
+  cache?: Record<string, ShoppingAisle>,
+  householdAisles?: readonly string[]
 ): ShoppingAisle {
   const key = normalizeItemKey(itemName);
   if (cache && cache[key]) {
-    return cache[key];
+    if (!householdAisles || householdAisles.length === 0) {
+      return cache[key];
+    }
+    return resolveAisleForHousehold(cache[key], householdAisles);
   }
 
+  let matched: ShoppingAisle = '1 Diverse';
   for (const rule of AISLE_KEYWORDS) {
     if (rule.pattern.test(key)) {
-      return rule.aisle;
+      matched = rule.aisle;
+      break;
     }
   }
 
-  return '1 Diverse';
+  return householdAisles && householdAisles.length > 0
+    ? resolveAisleForHousehold(matched, householdAisles)
+    : matched;
 }
 
 export function mergeUnitAmounts(
@@ -217,7 +226,8 @@ export interface ShoppingMergePlan {
 export function planShoppingMerge(
   existingItems: ShoppingItem[],
   incomingItems: NewShoppingItemInput[],
-  aisleCache?: Record<string, ShoppingAisle>
+  aisleCache?: Record<string, ShoppingAisle>,
+  householdAisles?: readonly string[]
 ): ShoppingMergePlan {
   const workingExisting = existingItems
     .filter((it) => !it.checked)
@@ -235,7 +245,7 @@ export function planShoppingMerge(
     const cleanItem = rawIn.item.trim();
     if (!cleanItem) continue;
     const key = normalizeItemKey(cleanItem);
-    const aisle = rawIn.aisle ?? classifyAisle(cleanItem, aisleCache);
+    const aisle = rawIn.aisle ?? classifyAisle(cleanItem, aisleCache, householdAisles);
 
     let mergedIntoExisting = false;
     for (const ex of workingExisting) {
@@ -301,15 +311,26 @@ export function formatShoppingItemLine(
   return amt ? `${amt} ${item.item}` : item.item;
 }
 
-export function formatOurGroceriesText(items: ShoppingItem[]): string {
+export function formatOurGroceriesText(
+  items: ShoppingItem[],
+  aisles?: readonly string[]
+): string {
   const unchecked = items.filter((it) => !it.checked);
+  const orderedAisles = aisles && aisles.length > 0 ? aisles : SHOPPING_AISLES;
+  const known = new Set(orderedAisles);
   const lines: string[] = [];
 
-  for (const aisle of SHOPPING_AISLES) {
+  for (const aisle of orderedAisles) {
     for (const item of unchecked) {
       if (item.aisle === aisle) {
         lines.push(formatShoppingItemLine(item));
       }
+    }
+  }
+
+  for (const item of unchecked) {
+    if (!known.has(item.aisle)) {
+      lines.push(formatShoppingItemLine(item));
     }
   }
 

@@ -11,7 +11,9 @@ import {
   Trash2,
   X,
 } from 'lucide-react';
-import { FAMILY_NAME, getFamilyMemberByEmail } from '@/config/family';
+import { HouseholdSwitcher } from '@/components/HouseholdSwitcher';
+import { FAMILY_NAME } from '@/config/family';
+import { useHouseholds } from '@/hooks/useHouseholds';
 import { useShoppingList } from '@/hooks/useShoppingList';
 import {
   buildOurGroceriesPayloadItems,
@@ -28,7 +30,6 @@ import {
   sendToOurGroceries,
 } from '@/services/ourGroceries';
 import { isSupabaseConfigured } from '@/services/supabase';
-import { SHOPPING_AISLES } from '@/types/shopping';
 
 const LOCAL_OG_LIST_KEY = 'baards_ourgroceries_list_v1';
 const LOCAL_OG_CLEAR_KEY = 'baards_ourgroceries_clear_after_send_v1';
@@ -68,6 +69,12 @@ function saveStoredOgListName(name: string): void {
 
 export function GroceryPage() {
   const {
+    activeHousehold,
+    activeAisles,
+    ourGroceriesEnabled,
+    getMemberByEmail,
+  } = useHouseholds();
+  const {
     items,
     loading,
     error,
@@ -105,7 +112,7 @@ export function GroceryPage() {
   const [ogError, setOgError] = useState<string | null>(null);
 
   const loadOgLists = useCallback(async (explicit = false) => {
-    if (!isSupabaseConfigured) {
+    if (!isSupabaseConfigured || !ourGroceriesEnabled) {
       setOgConfigured(false);
       return;
     }
@@ -139,14 +146,28 @@ export function GroceryPage() {
     } finally {
       setOgLoadingLists(false);
     }
-  }, []);
+  }, [ourGroceriesEnabled]);
 
   useEffect(() => {
-    void loadOgLists(false);
-  }, [loadOgLists]);
+    if (ourGroceriesEnabled) {
+      void loadOgLists(false);
+    }
+  }, [loadOgLists, ourGroceriesEnabled]);
 
   const unchecked = useMemo(() => items.filter((i) => !i.checked), [items]);
   const checked = useMemo(() => items.filter((i) => i.checked), [items]);
+
+  const displayAisles = useMemo(() => {
+    const known = new Set(activeAisles);
+    const extras: string[] = [];
+    for (const item of unchecked) {
+      if (!known.has(item.aisle)) {
+        known.add(item.aisle);
+        extras.push(item.aisle);
+      }
+    }
+    return [...activeAisles, ...extras];
+  }, [activeAisles, unchecked]);
 
   const activeRecipes = useMemo(() => {
     const map = new Map<string, { id: string; title: string; count: number }>();
@@ -179,7 +200,7 @@ export function GroceryPage() {
   };
 
   const copyForOurGroceries = async () => {
-    const text = formatOurGroceriesText(items);
+    const text = formatOurGroceriesText(items, activeAisles);
     if (!text) return;
     try {
       await navigator.clipboard.writeText(text);
@@ -191,12 +212,12 @@ export function GroceryPage() {
   };
 
   const handleShare = async () => {
-    const text = formatOurGroceriesText(items);
+    const text = formatOurGroceriesText(items, activeAisles);
     if (!text) return;
     if (navigator.share) {
       try {
         await navigator.share({
-          title: `${FAMILY_NAME} – Inköpslista`,
+          title: `${activeHousehold?.name ?? FAMILY_NAME} – Inköpslista`,
           text,
         });
         return;
@@ -262,7 +283,7 @@ export function GroceryPage() {
   return (
     <div className="pt-10 pb-6">
       <header className="px-5">
-        <p className="text-[14px] font-semibold text-[var(--muted)]">{FAMILY_NAME}</p>
+        <HouseholdSwitcher />
         <h1 className="font-serif-editorial text-[36px] leading-[1.08] font-medium tracking-[-0.015em] text-[var(--ink)]">
           Inköpslista
         </h1>
@@ -358,7 +379,7 @@ export function GroceryPage() {
         </div>
       )}
 
-      {SHOPPING_AISLES.map((aisle) => {
+      {displayAisles.map((aisle) => {
         const aisleItems = unchecked.filter((i) => i.aisle === aisle);
         if (aisleItems.length === 0) return null;
 
@@ -435,7 +456,7 @@ export function GroceryPage() {
               {checked.map((item) => {
                 const amtText = formatShoppingItemAmount(item.quantity, item.unit);
                 const checkedBy = item.checked_by_email
-                  ? getFamilyMemberByEmail(item.checked_by_email)?.name
+                  ? getMemberByEmail(item.checked_by_email)?.name
                   : null;
                 return (
                   <button
@@ -468,133 +489,137 @@ export function GroceryPage() {
 
       {(unchecked.length > 0 || checked.length > 0) && (
         <div className="mx-5 mt-6 rounded-[20px] bg-[var(--surface2)] p-4">
-          <div className="flex items-center justify-between gap-2 pb-3">
-            <label
-              htmlFor="og-list-select"
-              className="text-[13px] font-bold text-[var(--ink)]"
-            >
-              Lista i OurGroceries:
-            </label>
+          {ourGroceriesEnabled && (
+            <>
+              <div className="flex items-center justify-between gap-2 pb-3">
+                <label
+                  htmlFor="og-list-select"
+                  className="text-[13px] font-bold text-[var(--ink)]"
+                >
+                  Lista i OurGroceries:
+                </label>
 
-            <div className="flex items-center gap-1.5">
-              {ogLists.length > 0 ? (
-                <div className="relative">
-                  <select
-                    id="og-list-select"
-                    value={selectedListName}
-                    onChange={(e) => handleSelectListChange(e.target.value)}
-                    className="h-9 appearance-none rounded-full border border-[var(--line2)] bg-[var(--surface)] pr-8 pl-3.5 text-[13px] font-semibold text-[var(--ink)] focus:border-[var(--acc)] focus:outline-none"
-                  >
-                    {ogLists.map((list) => (
-                      <option key={list.id} value={list.name}>
-                        {list.name}
-                      </option>
-                    ))}
-                  </select>
-                  <ChevronDown
-                    size={14}
-                    className="pointer-events-none absolute top-1/2 right-2.5 -translate-y-1/2 text-[var(--muted)]"
-                  />
+                <div className="flex items-center gap-1.5">
+                  {ogLists.length > 0 ? (
+                    <div className="relative">
+                      <select
+                        id="og-list-select"
+                        value={selectedListName}
+                        onChange={(e) => handleSelectListChange(e.target.value)}
+                        className="h-9 appearance-none rounded-full border border-[var(--line2)] bg-[var(--surface)] pr-8 pl-3.5 text-[13px] font-semibold text-[var(--ink)] focus:border-[var(--acc)] focus:outline-none"
+                      >
+                        {ogLists.map((list) => (
+                          <option key={list.id} value={list.name}>
+                            {list.name}
+                          </option>
+                        ))}
+                      </select>
+                      <ChevronDown
+                        size={14}
+                        className="pointer-events-none absolute top-1/2 right-2.5 -translate-y-1/2 text-[var(--muted)]"
+                      />
+                    </div>
+                  ) : (
+                    <span className="inline-flex h-9 items-center rounded-full border border-[var(--line2)] bg-[var(--surface)] px-3.5 text-[13px] font-semibold text-[var(--ink)]">
+                      {selectedListName}
+                    </span>
+                  )}
+
+                  {isSupabaseConfigured && (
+                    <button
+                      type="button"
+                      disabled={ogLoadingLists}
+                      onClick={() => void loadOgLists(true)}
+                      aria-label="Uppdatera listor från OurGroceries"
+                      className="flex h-9 w-9 items-center justify-center rounded-full border border-[var(--line2)] bg-[var(--surface)] text-[var(--muted)] hover:text-[var(--ink)] disabled:opacity-50"
+                    >
+                      <RefreshCw
+                        size={14}
+                        className={ogLoadingLists ? 'animate-spin' : ''}
+                      />
+                    </button>
+                  )}
+                </div>
+              </div>
+
+              {ogSentInfo ? (
+                <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl bg-[var(--herb-soft)] px-4 py-3 text-[14px] font-semibold text-[var(--herb-text)]">
+                  <span className="inline-flex items-center gap-2">
+                    <Check size={17} strokeWidth={2.6} />
+                    <span>
+                      {ogSentInfo.addedCount} varor skickades till{' '}
+                      {ogSentInfo.listName}
+                      {ogSentInfo.categorizedCount > 0
+                        ? ` (kategoriserade i ${ogSentInfo.categorizedCount} st)`
+                        : ''}
+                      {ogSentInfo.autoCleared ? ' · listan rensad' : '!'}
+                    </span>
+                  </span>
+
+                  {!ogSentInfo.autoCleared && ogSentInfo.sentIds.length > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const ids = ogSentInfo.sentIds;
+                        void removeShoppingItemsByIds(ids).then(() =>
+                          setOgSentInfo((prev) =>
+                            prev ? { ...prev, autoCleared: true, sentIds: [] } : null
+                          )
+                        );
+                      }}
+                      className="shrink-0 underline underline-offset-4"
+                    >
+                      Rensa skickade varor
+                    </button>
+                  )}
                 </div>
               ) : (
-                <span className="inline-flex h-9 items-center rounded-full border border-[var(--line2)] bg-[var(--surface)] px-3.5 text-[13px] font-semibold text-[var(--ink)]">
-                  {selectedListName}
-                </span>
-              )}
-
-              {isSupabaseConfigured && (
                 <button
                   type="button"
-                  disabled={ogLoadingLists}
-                  onClick={() => void loadOgLists(true)}
-                  aria-label="Uppdatera listor från OurGroceries"
-                  className="flex h-9 w-9 items-center justify-center rounded-full border border-[var(--line2)] bg-[var(--surface)] text-[var(--muted)] hover:text-[var(--ink)] disabled:opacity-50"
+                  disabled={unchecked.length === 0 || ogSending}
+                  onClick={() => void handleSendToOurGroceries()}
+                  className="flex h-[50px] w-full items-center justify-center gap-2 rounded-full bg-[var(--acc)] text-[16px] font-semibold text-[var(--acc-ink)] transition-opacity disabled:opacity-50"
                 >
-                  <RefreshCw
-                    size={14}
-                    className={ogLoadingLists ? 'animate-spin' : ''}
-                  />
+                  <Send size={17} />
+                  {ogSending
+                    ? `Skickar till ${selectedListName}...`
+                    : `Skicka till OurGroceries (${selectedListName})`}
                 </button>
               )}
-            </div>
-          </div>
 
-          {ogSentInfo ? (
-            <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl bg-[var(--herb-soft)] px-4 py-3 text-[14px] font-semibold text-[var(--herb-text)]">
-              <span className="inline-flex items-center gap-2">
-                <Check size={17} strokeWidth={2.6} />
-                <span>
-                  {ogSentInfo.addedCount} varor skickades till{' '}
-                  {ogSentInfo.listName}
-                  {ogSentInfo.categorizedCount > 0
-                    ? ` (kategoriserade i ${ogSentInfo.categorizedCount} st)`
-                    : ''}
-                  {ogSentInfo.autoCleared ? ' · listan rensad' : '!'}
-                </span>
-              </span>
-
-              {!ogSentInfo.autoCleared && ogSentInfo.sentIds.length > 0 && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    const ids = ogSentInfo.sentIds;
-                    void removeShoppingItemsByIds(ids).then(() =>
-                      setOgSentInfo((prev) =>
-                        prev ? { ...prev, autoCleared: true, sentIds: [] } : null
-                      )
-                    );
+              <label className="mt-2.5 flex cursor-pointer items-center gap-2 text-[13px] font-medium text-[var(--muted)]">
+                <input
+                  type="checkbox"
+                  checked={clearAfterSend}
+                  onChange={(e) => {
+                    setClearAfterSend(e.target.checked);
+                    saveStoredClearAfterSend(e.target.checked);
                   }}
-                  className="shrink-0 underline underline-offset-4"
+                  className="h-4 w-4 rounded accent-[var(--acc)]"
+                />
+                <span>Rensa varor här automatiskt efter utskick</span>
+              </label>
+
+              {ogError && (
+                <div
+                  role="alert"
+                  className="mt-3 rounded-2xl bg-[var(--warn-soft)] px-3.5 py-2.5 text-[13px] leading-relaxed font-medium text-[var(--warn-text)]"
                 >
-                  Rensa skickade varor
-                </button>
+                  {ogError}
+                </div>
               )}
-            </div>
-          ) : (
-            <button
-              type="button"
-              disabled={unchecked.length === 0 || ogSending}
-              onClick={() => void handleSendToOurGroceries()}
-              className="flex h-[50px] w-full items-center justify-center gap-2 rounded-full bg-[var(--acc)] text-[16px] font-semibold text-[var(--acc-ink)] transition-opacity disabled:opacity-50"
-            >
-              <Send size={17} />
-              {ogSending
-                ? `Skickar till ${selectedListName}...`
-                : `Skicka till OurGroceries (${selectedListName})`}
-            </button>
+
+              {ogConfigured === false && !ogError && (
+                <p className="mt-2.5 text-[12px] leading-relaxed text-[var(--muted)]">
+                  För direktskick: lägg till <code>OURGROCERIES_EMAIL</code> och{' '}
+                  <code>OURGROCERIES_PASSWORD</code> under Edge Function Secrets i
+                  Supabase.
+                </p>
+              )}
+            </>
           )}
 
-          <label className="mt-2.5 flex cursor-pointer items-center gap-2 text-[13px] font-medium text-[var(--muted)]">
-            <input
-              type="checkbox"
-              checked={clearAfterSend}
-              onChange={(e) => {
-                setClearAfterSend(e.target.checked);
-                saveStoredClearAfterSend(e.target.checked);
-              }}
-              className="h-4 w-4 rounded accent-[var(--acc)]"
-            />
-            <span>Rensa varor här automatiskt efter utskick</span>
-          </label>
-
-          {ogError && (
-            <div
-              role="alert"
-              className="mt-3 rounded-2xl bg-[var(--warn-soft)] px-3.5 py-2.5 text-[13px] leading-relaxed font-medium text-[var(--warn-text)]"
-            >
-              {ogError}
-            </div>
-          )}
-
-          {ogConfigured === false && !ogError && (
-            <p className="mt-2.5 text-[12px] leading-relaxed text-[var(--muted)]">
-              För direktskick: lägg till <code>OURGROCERIES_EMAIL</code> och{' '}
-              <code>OURGROCERIES_PASSWORD</code> under Edge Function Secrets i
-              Supabase.
-            </p>
-          )}
-
-          <div className="mt-3 grid grid-cols-3 gap-2">
+          <div className={`${ourGroceriesEnabled ? 'mt-3' : ''} grid grid-cols-3 gap-2`}>
             <button
               type="button"
               disabled={unchecked.length === 0}

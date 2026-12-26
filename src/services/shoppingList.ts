@@ -61,7 +61,10 @@ function makeId(): string {
   return `shop-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
 }
 
-export async function fetchShoppingList(): Promise<{
+export async function fetchShoppingList(
+  householdId: string | null,
+  householdAisles?: readonly string[]
+): Promise<{
   items: ShoppingItem[];
   aisleCache: Record<string, ShoppingAisle>;
 }> {
@@ -71,13 +74,23 @@ export async function fetchShoppingList(): Promise<{
       aisleCache: {},
     };
   }
+  if (!householdId) {
+    return {
+      items: [],
+      aisleCache: {},
+    };
+  }
 
   const [itemsRes, cacheRes, profilesRes] = await Promise.all([
     supabase
       .from('shopping_items')
       .select('*')
+      .eq('household_id', householdId)
       .order('created_at', { ascending: false }),
-    supabase.from('aisle_cache').select('item_normalized, aisle'),
+    supabase
+      .from('aisle_cache')
+      .select('item_normalized, aisle')
+      .eq('household_id', householdId),
     supabase.from('profiles').select('user_id, email'),
   ]);
 
@@ -92,7 +105,10 @@ export async function fetchShoppingList(): Promise<{
 
   const aisleCache: Record<string, ShoppingAisle> = {};
   for (const c of (cacheRes.data ?? []) as AisleCacheRow[]) {
-    aisleCache[c.item_normalized] = normalizeShoppingAisle(c.aisle);
+    aisleCache[c.item_normalized] = normalizeShoppingAisle(
+      c.aisle,
+      householdAisles
+    );
   }
 
   const items: ShoppingItem[] = ((itemsRes.data ?? []) as RawShoppingRow[]).map(
@@ -101,7 +117,7 @@ export async function fetchShoppingList(): Promise<{
       item: row.item,
       quantity: row.quantity !== null ? Number(row.quantity) : null,
       unit: row.unit,
-      aisle: normalizeShoppingAisle(row.aisle),
+      aisle: normalizeShoppingAisle(row.aisle, householdAisles),
       checked: Boolean(row.checked),
       checked_by_email: row.checked_by
         ? emailByUserId.get(row.checked_by) ?? null
@@ -121,7 +137,8 @@ export async function fetchShoppingList(): Promise<{
 
 export async function applyShoppingMergeToStore(
   plan: ShoppingMergePlan,
-  userEmail: string | null
+  userEmail: string | null,
+  householdId: string | null
 ): Promise<void> {
   const now = new Date().toISOString();
 
@@ -159,6 +176,10 @@ export async function applyShoppingMergeToStore(
     return;
   }
 
+  if (!householdId) {
+    throw new Error('Ingen aktiv kokbok vald.');
+  }
+
   const {
     data: { session },
   } = await supabase.auth.getSession();
@@ -181,6 +202,7 @@ export async function applyShoppingMergeToStore(
   if (plan.toInsert.length > 0) {
     const { error } = await supabase.from('shopping_items').insert(
       plan.toInsert.map((ins) => ({
+        household_id: householdId,
         item: ins.item,
         quantity: ins.quantity,
         unit: ins.unit,
@@ -196,19 +218,23 @@ export async function applyShoppingMergeToStore(
       throw new Error(`Kunde inte lägga till varor: ${error.message}`);
     }
 
-    // Cacha nya avdelningar i bakgrunden
+    // Cacha nya avdelningar i bakgrunden per hushåll
     const cacheRows = Array.from(
       new Map(
         plan.toInsert.map((ins) => [
           normalizeItemKey(ins.item),
-          { item_normalized: normalizeItemKey(ins.item), aisle: ins.aisle },
+          {
+            household_id: householdId,
+            item_normalized: normalizeItemKey(ins.item),
+            aisle: ins.aisle,
+          },
         ])
       ).values()
     );
     if (cacheRows.length > 0) {
       void supabase
         .from('aisle_cache')
-        .upsert(cacheRows, { onConflict: 'item_normalized' });
+        .upsert(cacheRows, { onConflict: 'household_id,item_normalized' });
     }
   }
 }

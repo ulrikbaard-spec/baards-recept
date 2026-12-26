@@ -7,6 +7,7 @@ import React, {
   useState,
 } from 'react';
 import { useAuth } from '@/hooks/useAuth';
+import { useHouseholds } from '@/hooks/useHouseholds';
 import { parseIngredientLine } from '@/lib/recipeParser';
 import { scaleIngredient } from '@/lib/scaling';
 import { planShoppingMerge } from '@/lib/shoppingMerge';
@@ -49,7 +50,12 @@ interface ShoppingListContextValue {
 const ShoppingListContext = createContext<ShoppingListContextValue | null>(null);
 
 export function ShoppingListProvider({ children }: { children: React.ReactNode }) {
-  const { member } = useAuth();
+  const { member, isLiveSupabase } = useAuth();
+  const {
+    activeHouseholdId,
+    activeAisles,
+    loading: householdsLoading,
+  } = useHouseholds();
   const [items, setItems] = useState<ShoppingItem[]>([]);
   const [aisleCache, setAisleCache] = useState<Record<string, ShoppingAisle>>({});
   const [loading, setLoading] = useState(true);
@@ -58,38 +64,55 @@ export function ShoppingListProvider({ children }: { children: React.ReactNode }
     isSupabaseConfigured ? 'connecting' : 'local'
   );
 
-  const loadData = useCallback(async (silent = false) => {
-    if (!silent) setLoading(true);
-    setError(null);
-    try {
-      const data = await fetchShoppingList();
-      setItems(data.items);
-      setAisleCache(data.aisleCache);
-    } catch (err) {
-      setError(
-        err instanceof Error ? err.message : 'Kunde inte hämta inköpslistan.'
-      );
-    } finally {
-      if (!silent) setLoading(false);
-    }
-  }, []);
+  const loadData = useCallback(
+    async (silent = false) => {
+      if (isLiveSupabase && householdsLoading) return;
+      if (isLiveSupabase && !activeHouseholdId) {
+        setItems([]);
+        setAisleCache({});
+        setError(null);
+        if (!silent) setLoading(false);
+        return;
+      }
+
+      if (!silent) setLoading(true);
+      setError(null);
+      try {
+        const data = await fetchShoppingList(activeHouseholdId, activeAisles);
+        setItems(data.items);
+        setAisleCache(data.aisleCache);
+      } catch (err) {
+        setError(
+          err instanceof Error ? err.message : 'Kunde inte hämta inköpslistan.'
+        );
+      } finally {
+        if (!silent) setLoading(false);
+      }
+    },
+    [activeAisles, activeHouseholdId, householdsLoading, isLiveSupabase]
+  );
 
   useEffect(() => {
     void loadData(false);
-  }, [member?.email, loadData]);
+  }, [member?.email, activeHouseholdId, householdsLoading, loadData]);
 
   useEffect(() => {
-    if (!isSupabaseConfigured || !supabase || !member) {
+    if (!isSupabaseConfigured || !supabase || !member || !activeHouseholdId) {
       setRealtimeStatus('local');
       return;
     }
 
     setRealtimeStatus('connecting');
     const channel = supabase
-      .channel('baards-shopping-realtime')
+      .channel(`baards-shopping-realtime-${activeHouseholdId}`)
       .on(
         'postgres_changes',
-        { event: '*', schema: 'public', table: 'shopping_items' },
+        {
+          event: '*',
+          schema: 'public',
+          table: 'shopping_items',
+          filter: `household_id=eq.${activeHouseholdId}`,
+        },
         () => {
           void loadData(true);
         }
@@ -105,7 +128,7 @@ export function ShoppingListProvider({ children }: { children: React.ReactNode }
     return () => {
       void supabase!.removeChannel(channel);
     };
-  }, [loadData, member]);
+  }, [activeHouseholdId, loadData, member]);
 
   const uncheckedCount = useMemo(
     () => items.filter((it) => !it.checked).length,
@@ -122,22 +145,30 @@ export function ShoppingListProvider({ children }: { children: React.ReactNode }
         quantity: parsed.quantity,
         unit: parsed.unit,
       };
-      const plan = planShoppingMerge(items, [input], aisleCache);
-      await applyShoppingMergeToStore(plan, member?.email ?? null);
+      const plan = planShoppingMerge(items, [input], aisleCache, activeAisles);
+      await applyShoppingMergeToStore(
+        plan,
+        member?.email ?? null,
+        activeHouseholdId
+      );
       await loadData(true);
     },
-    [aisleCache, items, loadData, member?.email]
+    [activeAisles, activeHouseholdId, aisleCache, items, loadData, member?.email]
   );
 
   const addSelectedShoppingInputs = useCallback(
     async (inputs: NewShoppingItemInput[]): Promise<number> => {
       if (inputs.length === 0) return 0;
-      const plan = planShoppingMerge(items, inputs, aisleCache);
-      await applyShoppingMergeToStore(plan, member?.email ?? null);
+      const plan = planShoppingMerge(items, inputs, aisleCache, activeAisles);
+      await applyShoppingMergeToStore(
+        plan,
+        member?.email ?? null,
+        activeHouseholdId
+      );
       await loadData(true);
       return inputs.length;
     },
-    [aisleCache, items, loadData, member?.email]
+    [activeAisles, activeHouseholdId, aisleCache, items, loadData, member?.email]
   );
 
   const addRecipeIngredients = useCallback(
@@ -183,12 +214,16 @@ export function ShoppingListProvider({ children }: { children: React.ReactNode }
         return { itemCount: 0, recipeCount };
       }
 
-      const plan = planShoppingMerge(items, incoming, aisleCache);
-      await applyShoppingMergeToStore(plan, member?.email ?? null);
+      const plan = planShoppingMerge(items, incoming, aisleCache, activeAisles);
+      await applyShoppingMergeToStore(
+        plan,
+        member?.email ?? null,
+        activeHouseholdId
+      );
       await loadData(true);
       return { itemCount: incoming.length, recipeCount };
     },
-    [aisleCache, items, loadData, member?.email]
+    [activeAisles, activeHouseholdId, aisleCache, items, loadData, member?.email]
   );
 
   const toggleItem = useCallback(

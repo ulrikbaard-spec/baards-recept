@@ -7,6 +7,7 @@ import React, {
   useState,
 } from 'react';
 import { useAuth } from '@/hooks/useAuth';
+import { useHouseholds } from '@/hooks/useHouseholds';
 import type { RealtimeStatus } from '@/hooks/useShoppingList';
 import { getMondayOfWeek, shiftWeek } from '@/lib/mealPlan';
 import {
@@ -46,7 +47,8 @@ interface MealPlanContextValue {
 const MealPlanContext = createContext<MealPlanContextValue | null>(null);
 
 export function MealPlanProvider({ children }: { children: React.ReactNode }) {
-  const { member } = useAuth();
+  const { member, isLiveSupabase } = useAuth();
+  const { activeHouseholdId, loading: householdsLoading } = useHouseholds();
   const [weekStart, setWeekStart] = useState<string>(() => getMondayOfWeek());
   const [entries, setEntries] = useState<MealPlanEntry[]>([]);
   const [wishes, setWishes] = useState<MealWish[]>([]);
@@ -59,47 +61,69 @@ export function MealPlanProvider({ children }: { children: React.ReactNode }) {
   const activeWeekRef = useRef(weekStart);
   activeWeekRef.current = weekStart;
 
-  const loadWeek = useCallback(async (targetWeek: string, silent = false) => {
-    if (!silent) setLoading(true);
-    setError(null);
-    try {
-      const data = await fetchWeekMealData(targetWeek);
-      if (activeWeekRef.current === targetWeek) {
-        setEntries(data.entries);
-        setWishes(data.wishes);
+  const loadWeek = useCallback(
+    async (targetWeek: string, silent = false) => {
+      if (isLiveSupabase && householdsLoading) return;
+      if (isLiveSupabase && !activeHouseholdId) {
+        setEntries([]);
+        setWishes([]);
+        setError(null);
+        if (!silent) setLoading(false);
+        return;
       }
-    } catch (err) {
-      setError(
-        err instanceof Error ? err.message : 'Kunde inte hämta veckomenyn.'
-      );
-    } finally {
-      if (!silent) setLoading(false);
-    }
-  }, []);
+
+      if (!silent) setLoading(true);
+      setError(null);
+      try {
+        const data = await fetchWeekMealData(targetWeek, activeHouseholdId);
+        if (activeWeekRef.current === targetWeek) {
+          setEntries(data.entries);
+          setWishes(data.wishes);
+        }
+      } catch (err) {
+        setError(
+          err instanceof Error ? err.message : 'Kunde inte hämta veckomenyn.'
+        );
+      } finally {
+        if (!silent) setLoading(false);
+      }
+    },
+    [activeHouseholdId, householdsLoading, isLiveSupabase]
+  );
 
   useEffect(() => {
     void loadWeek(weekStart, false);
-  }, [weekStart, member?.email, loadWeek]);
+  }, [weekStart, member?.email, activeHouseholdId, householdsLoading, loadWeek]);
 
   useEffect(() => {
-    if (!isSupabaseConfigured || !supabase || !member) {
+    if (!isSupabaseConfigured || !supabase || !member || !activeHouseholdId) {
       setRealtimeStatus('local');
       return;
     }
 
     setRealtimeStatus('connecting');
     const channel = supabase
-      .channel('baards-meal-plan-realtime')
+      .channel(`baards-meal-plan-realtime-${activeHouseholdId}`)
       .on(
         'postgres_changes',
-        { event: '*', schema: 'public', table: 'meal_plan_entries' },
+        {
+          event: '*',
+          schema: 'public',
+          table: 'meal_plan_entries',
+          filter: `household_id=eq.${activeHouseholdId}`,
+        },
         () => {
           void loadWeek(activeWeekRef.current, true);
         }
       )
       .on(
         'postgres_changes',
-        { event: '*', schema: 'public', table: 'meal_wishes' },
+        {
+          event: '*',
+          schema: 'public',
+          table: 'meal_wishes',
+          filter: `household_id=eq.${activeHouseholdId}`,
+        },
         () => {
           void loadWeek(activeWeekRef.current, true);
         }
@@ -115,7 +139,7 @@ export function MealPlanProvider({ children }: { children: React.ReactNode }) {
     return () => {
       void supabase!.removeChannel(channel);
     };
-  }, [loadWeek, member]);
+  }, [activeHouseholdId, loadWeek, member]);
 
   const goToPrevWeek = useCallback(() => {
     setWeekStart((prev) => shiftWeek(prev, -1));
@@ -140,14 +164,15 @@ export function MealPlanProvider({ children }: { children: React.ReactNode }) {
           ...input,
           week_start: targetWeek,
         },
-        email
+        email,
+        activeHouseholdId
       );
       if (targetWeek === activeWeekRef.current) {
         setEntries((prev) => [...prev, created]);
       }
       return created;
     },
-    [member?.email]
+    [activeHouseholdId, member?.email]
   );
 
   const updateServings = useCallback(
@@ -185,14 +210,14 @@ export function MealPlanProvider({ children }: { children: React.ReactNode }) {
     const target = activeWeekRef.current;
     setEntries([]);
     try {
-      await clearWeekMealEntries(target);
+      await clearWeekMealEntries(target, activeHouseholdId);
     } catch (err) {
       setError(
         err instanceof Error ? err.message : 'Kunde inte rensa veckan.'
       );
       await loadWeek(target, true);
     }
-  }, [loadWeek]);
+  }, [activeHouseholdId, loadWeek]);
 
   const toggleWish = useCallback(
     async (recipeId: string, targetWeekStart?: string) => {
@@ -233,7 +258,13 @@ export function MealPlanProvider({ children }: { children: React.ReactNode }) {
       }
 
       try {
-        await toggleMealWishInStore(targetWeek, recipeId, email, currentlyWished);
+        await toggleMealWishInStore(
+          targetWeek,
+          recipeId,
+          email,
+          currentlyWished,
+          activeHouseholdId
+        );
         if (targetWeek === activeWeekRef.current) {
           await loadWeek(targetWeek, true);
         }
@@ -244,7 +275,7 @@ export function MealPlanProvider({ children }: { children: React.ReactNode }) {
         await loadWeek(activeWeekRef.current, true);
       }
     },
-    [loadWeek, member?.email, wishes]
+    [activeHouseholdId, loadWeek, member?.email, wishes]
   );
 
   const refresh = useCallback(

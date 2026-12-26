@@ -70,7 +70,7 @@ function makeId(): string {
   return `log-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
 }
 
-export async function fetchAllRecipeState(): Promise<{
+export async function fetchAllRecipeState(recipeIds?: string[]): Promise<{
   states: RecipeUserState[];
   logs: CookLogEntry[];
 }> {
@@ -81,13 +81,29 @@ export async function fetchAllRecipeState(): Promise<{
     };
   }
 
+  if (recipeIds && recipeIds.length === 0) {
+    return { states: [], logs: [] };
+  }
+
+  const statesQuery = recipeIds
+    ? supabase.from('recipe_user_state').select('*').in('recipe_id', recipeIds)
+    : supabase.from('recipe_user_state').select('*');
+
+  const logsQuery = recipeIds
+    ? supabase
+        .from('cook_log')
+        .select('*')
+        .in('recipe_id', recipeIds)
+        .order('cooked_at', { ascending: false })
+    : supabase
+        .from('cook_log')
+        .select('*')
+        .order('cooked_at', { ascending: false });
+
   const [profilesRes, statesRes, logsRes] = await Promise.all([
     supabase.from('profiles').select('user_id, email'),
-    supabase.from('recipe_user_state').select('*'),
-    supabase
-      .from('cook_log')
-      .select('*')
-      .order('cooked_at', { ascending: false }),
+    statesQuery,
+    logsQuery,
   ]);
 
   const emailByUserId = new Map<string, string>();

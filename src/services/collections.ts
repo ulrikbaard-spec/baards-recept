@@ -41,31 +41,49 @@ function saveLocalCollections(list: RecipeCollection[]): void {
   }
 }
 
-export async function fetchCollections(): Promise<RecipeCollection[]> {
+export async function fetchCollections(
+  householdId: string | null
+): Promise<RecipeCollection[]> {
   if (!isSupabaseConfigured || !supabase) {
     return readLocalCollections().sort((a, b) => a.name.localeCompare(b.name, 'sv'));
   }
+  if (!householdId) {
+    return [];
+  }
 
-  const [colsRes, linksRes] = await Promise.all([
-    supabase.from('collections').select('*').order('name', { ascending: true }),
-    supabase.from('recipe_collections').select('collection_id, recipe_id'),
-  ]);
+  const colsRes = await supabase
+    .from('collections')
+    .select('*')
+    .eq('household_id', householdId)
+    .order('name', { ascending: true });
 
   if (colsRes.error) {
     throw new Error(`Kunde inte hämta samlingar: ${colsRes.error.message}`);
   }
-  if (linksRes.error) {
-    throw new Error(`Kunde inte hämta samlingskopplingar: ${linksRes.error.message}`);
+
+  const colRows = (colsRes.data ?? []) as RawCollectionRow[];
+  const colIds = colRows.map((c) => c.id);
+  let linksData: RawCollectionLinkRow[] = [];
+
+  if (colIds.length > 0) {
+    const linksRes = await supabase
+      .from('recipe_collections')
+      .select('collection_id, recipe_id')
+      .in('collection_id', colIds);
+    if (linksRes.error) {
+      throw new Error(`Kunde inte hämta samlingskopplingar: ${linksRes.error.message}`);
+    }
+    linksData = (linksRes.data ?? []) as RawCollectionLinkRow[];
   }
 
   const recipeIdsByCol = new Map<string, string[]>();
-  for (const link of (linksRes.data ?? []) as RawCollectionLinkRow[]) {
+  for (const link of linksData) {
     const existing = recipeIdsByCol.get(link.collection_id) ?? [];
     existing.push(link.recipe_id);
     recipeIdsByCol.set(link.collection_id, existing);
   }
 
-  return ((colsRes.data ?? []) as RawCollectionRow[])
+  return colRows
     .map((row) => ({
       id: row.id,
       name: row.name,
@@ -78,7 +96,8 @@ export async function fetchCollections(): Promise<RecipeCollection[]> {
 
 export async function createCollectionInStore(
   name: string,
-  userEmail: string
+  userEmail: string,
+  householdId: string | null
 ): Promise<RecipeCollection> {
   const cleanName = name.trim();
   if (!cleanName) {
@@ -106,9 +125,14 @@ export async function createCollectionInStore(
     return created;
   }
 
+  if (!householdId) {
+    throw new Error('Ingen aktiv kokbok vald.');
+  }
+
   const { data, error } = await supabase
     .from('collections')
     .insert({
+      household_id: householdId,
       name: cleanName,
       created_by_email: email,
     })

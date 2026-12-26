@@ -178,9 +178,15 @@ function draftToLocalRecipe(
   };
 }
 
-async function uploadImageToSupabase(blob: Blob, recipeId: string): Promise<string> {
+async function uploadImageToSupabase(
+  blob: Blob,
+  recipeId: string,
+  householdId: string | null
+): Promise<string> {
   if (!supabase) throw new Error('Supabase är inte konfigurerad.');
-  const path = `${recipeId}/${Date.now()}.jpg`;
+  const path = householdId
+    ? `${householdId}/${recipeId}/${Date.now()}.jpg`
+    : `${recipeId}/${Date.now()}.jpg`;
   const { error } = await supabase.storage
     .from('recipe-images')
     .upload(path, blob, { contentType: 'image/jpeg', upsert: true });
@@ -191,14 +197,33 @@ async function uploadImageToSupabase(blob: Blob, recipeId: string): Promise<stri
   return path;
 }
 
-export async function fetchRecipes(): Promise<Recipe[]> {
+export async function lookupRecipeHouseholdId(
+  recipeId: string
+): Promise<string | null> {
+  if (!isSupabaseConfigured || !supabase || !recipeId) return null;
+  const { data, error } = await supabase
+    .from('recipes')
+    .select('household_id')
+    .eq('id', recipeId)
+    .maybeSingle();
+  if (error || !data) return null;
+  return (data as { household_id?: string | null }).household_id ?? null;
+}
+
+export async function fetchRecipes(
+  householdId: string | null
+): Promise<Recipe[]> {
   if (!isSupabaseConfigured || !supabase) {
     return loadLocalRecipes();
+  }
+  if (!householdId) {
+    return [];
   }
 
   const { data, error } = await supabase
     .from('recipes')
     .select('*, recipe_ingredients(*), recipe_steps(*)')
+    .eq('household_id', householdId)
     .order('created_at', { ascending: false });
 
   if (error) {
@@ -211,7 +236,8 @@ export async function fetchRecipes(): Promise<Recipe[]> {
 
 export async function createRecipe(
   draft: RecipeDraft,
-  authorEmail: string | null
+  authorEmail: string | null,
+  householdId: string | null
 ): Promise<Recipe> {
   if (!isSupabaseConfigured || !supabase) {
     const existing = loadLocalRecipes();
@@ -225,6 +251,10 @@ export async function createRecipe(
     return created;
   }
 
+  if (!householdId) {
+    throw new Error('Ingen aktiv kokbok vald. Skapa eller välj en kokbok först.');
+  }
+
   const {
     data: { session },
   } = await supabase.auth.getSession();
@@ -234,7 +264,7 @@ export async function createRecipe(
   let externalUrl = draft.image_url;
 
   if (draft.imageFile) {
-    imagePath = await uploadImageToSupabase(draft.imageFile, recipeId);
+    imagePath = await uploadImageToSupabase(draft.imageFile, recipeId, householdId);
     externalUrl = null;
   }
 
@@ -242,6 +272,7 @@ export async function createRecipe(
     .from('recipes')
     .insert({
       id: recipeId,
+      household_id: householdId,
       created_by: session?.user?.id ?? null,
       title: draft.title.trim(),
       category: draft.category,
@@ -302,7 +333,11 @@ export async function createRecipe(
   return mapSupabaseRow(fullRow as SupabaseRecipeRow);
 }
 
-export async function updateRecipe(id: string, draft: RecipeDraft): Promise<Recipe> {
+export async function updateRecipe(
+  id: string,
+  draft: RecipeDraft,
+  householdId?: string | null
+): Promise<Recipe> {
   if (!isSupabaseConfigured || !supabase) {
     const existing = loadLocalRecipes();
     const current = existing.find((r) => r.id === id);
@@ -323,7 +358,11 @@ export async function updateRecipe(id: string, draft: RecipeDraft): Promise<Reci
   let externalUrl = draft.image_url;
 
   if (draft.imageFile) {
-    imagePath = await uploadImageToSupabase(draft.imageFile, id);
+    imagePath = await uploadImageToSupabase(
+      draft.imageFile,
+      id,
+      householdId ?? null
+    );
     externalUrl = null;
   } else if (!draft.image_url && !draft.image_path) {
     imagePath = null;

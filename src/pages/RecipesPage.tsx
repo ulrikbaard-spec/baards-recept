@@ -13,9 +13,11 @@ import {
   X,
 } from 'lucide-react';
 import { FridgeSearchModal } from '@/components/FridgeSearchModal';
-import { FAMILY_NAME, RECIPE_CATEGORIES, type RecipeCategory } from '@/config/family';
+import { HouseholdSwitcher } from '@/components/HouseholdSwitcher';
+import { RECIPE_CATEGORIES, type RecipeCategory } from '@/config/family';
 import { useAuth } from '@/hooks/useAuth';
 import { useCollections } from '@/hooks/useCollections';
+import { useHouseholds } from '@/hooks/useHouseholds';
 import { useRecipes } from '@/hooks/useRecipes';
 import {
   EMPTY_RECIPE_META,
@@ -54,9 +56,18 @@ function getInitials(title: string): string {
 }
 
 export function RecipesPage() {
-  const { member } = useAuth();
+  const { member, isLiveSupabase } = useAuth();
+  const {
+    activeHousehold,
+    loading: householdsLoading,
+    createHousehold,
+  } = useHouseholds();
   const { recipes, metaMap, loading, error } = useRecipes();
   const { collections } = useCollections();
+
+  const [firstBookName, setFirstBookName] = useState('');
+  const [creatingFirstBook, setCreatingFirstBook] = useState(false);
+  const [firstBookError, setFirstBookError] = useState<string | null>(null);
 
   const [query, setQuery] = useState('');
   const [selectedCategory, setSelectedCategory] = useState<'Alla' | RecipeCategory>('Alla');
@@ -134,7 +145,7 @@ export function RecipesPage() {
     <div className="pt-10">
       <header className="flex items-end justify-between px-5">
         <div>
-          <p className="text-[14px] font-semibold text-[var(--muted)]">{FAMILY_NAME}</p>
+          <HouseholdSwitcher />
           <h1 className="font-serif-editorial text-[36px] leading-[1.08] font-medium tracking-[-0.015em] text-[var(--ink)]">
             Recept
           </h1>
@@ -381,7 +392,57 @@ export function RecipesPage() {
         </div>
       )}
 
-      {!loading && filtered.length > 0 ? (
+      {isLiveSupabase && !householdsLoading && !activeHousehold ? (
+        <div className="mx-5 mt-6 rounded-[22px] border-[1.5px] border-dashed border-[var(--line2)] bg-[var(--surface)] px-5 py-8 text-center">
+          <div className="font-serif-editorial text-[24px] text-[var(--ink)]">
+            Skapa din första kokbok
+          </div>
+          <p className="mt-1.5 text-[14px] text-[var(--muted)]">
+            Du är inte med i någon kokbok ännu. Skapa en egen eller öppna en
+            inbjudningslänk.
+          </p>
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              const trimmed = firstBookName.trim();
+              if (!trimmed) return;
+              setCreatingFirstBook(true);
+              setFirstBookError(null);
+              void createHousehold(trimmed)
+                .then(() => setFirstBookName(''))
+                .catch((err) =>
+                  setFirstBookError(
+                    err instanceof Error
+                      ? err.message
+                      : 'Kunde inte skapa kokboken.'
+                  )
+                )
+                .finally(() => setCreatingFirstBook(false));
+            }}
+            className="mx-auto mt-4 flex max-w-xs flex-col gap-2"
+          >
+            <input
+              type="text"
+              value={firstBookName}
+              onChange={(e) => setFirstBookName(e.target.value)}
+              placeholder="T.ex. Familjen Svenssons recept"
+              className="h-11 rounded-xl border border-[var(--line2)] bg-[var(--bg)] px-3.5 text-[15px] text-[var(--ink)] outline-none placeholder:text-[var(--muted)]"
+            />
+            {firstBookError && (
+              <p className="text-[13px] font-medium text-[var(--warn-text)]">
+                {firstBookError}
+              </p>
+            )}
+            <button
+              type="submit"
+              disabled={creatingFirstBook || !firstBookName.trim()}
+              className="h-11 rounded-full bg-[var(--acc)] px-5 text-[15px] font-semibold text-[var(--acc-ink)] disabled:opacity-50"
+            >
+              {creatingFirstBook ? 'Skapar...' : 'Skapa kokbok'}
+            </button>
+          </form>
+        </div>
+      ) : !loading && filtered.length > 0 ? (
         <div className="mt-2.5 flex flex-col gap-2.5 px-5">
           {filtered.map((recipe) => {
             const totalMinutes =

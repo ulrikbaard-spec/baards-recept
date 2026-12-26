@@ -17,12 +17,13 @@ import {
   Trash2,
   X,
 } from 'lucide-react';
+import { HouseholdSwitcher } from '@/components/HouseholdSwitcher';
 import {
   ShoppingPickerModal,
   type ShoppingCandidate,
 } from '@/components/ShoppingPickerModal';
-import { FAMILY_NAME, getFamilyMemberByEmail } from '@/config/family';
 import { useAuth } from '@/hooks/useAuth';
+import { useHouseholds } from '@/hooks/useHouseholds';
 import { useMealPlan } from '@/hooks/useMealPlan';
 import { useRecipes } from '@/hooks/useRecipes';
 import { useShoppingList } from '@/hooks/useShoppingList';
@@ -35,7 +36,7 @@ import {
   pickDinnerSuggestions,
   summarizeWeekWishes,
 } from '@/lib/mealPlan';
-import { isPantryStaple, readPantryStaples } from '@/lib/pantry';
+import { isPantryStaple } from '@/lib/pantry';
 import { formatRatingSv } from '@/lib/recipeMeta';
 import {
   formatQuantity,
@@ -71,6 +72,7 @@ type PickerTarget =
 
 export function MealPlanPage() {
   const { member } = useAuth();
+  const { activePantryStaples, getMemberByEmail } = useHouseholds();
   const { recipes, metaMap } = useRecipes();
   const {
     weekStart,
@@ -322,9 +324,7 @@ export function MealPlanPage() {
     <div className="px-5 pt-6 pb-8">
       <header className="flex items-start justify-between gap-4">
         <div>
-          <p className="text-[12px] font-semibold tracking-[0.06em] text-[var(--muted)] uppercase">
-            {FAMILY_NAME}
-          </p>
+          <HouseholdSwitcher />
           <h1 className="font-serif-editorial mt-0.5 text-[34px] leading-[1.08] font-medium tracking-[-0.02em] text-[var(--ink)]">
             Veckomeny
           </h1>
@@ -480,9 +480,7 @@ export function MealPlanPage() {
                       const recipe = entry.recipe_id
                         ? recipesById.get(entry.recipe_id)
                         : undefined;
-                      const addedBy = getFamilyMemberByEmail(
-                        entry.added_by_email
-                      );
+                      const addedBy = getMemberByEmail(entry.added_by_email);
                       const title =
                         recipe?.title ?? entry.custom_title ?? 'Borttaget recept';
 
@@ -793,7 +791,7 @@ export function MealPlanPage() {
             wishSummaries.map((wish) => {
               const iVoted = wish.voterEmails.includes(currentUserEmail);
               const voterNames = wish.voterEmails
-                .map((em) => getFamilyMemberByEmail(em)?.name ?? em)
+                .map((em) => getMemberByEmail(em)?.name ?? em)
                 .join(', ');
               const isDayPickerOpen = activeWishDayPickerId === wish.recipeId;
 
@@ -1079,7 +1077,7 @@ export function MealPlanPage() {
       )}
       {weekPickerOpen &&
         (() => {
-          const staples = readPantryStaples();
+          const staples = activePantryStaples;
           const flattened = plannedRecipeEntries.flatMap(({ entry, recipe }) =>
             recipe.ingredients.map((ing) => {
               const scaled = scaleIngredient(ing, recipe.servings, entry.servings);

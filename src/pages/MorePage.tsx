@@ -1,7 +1,24 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Check, Download, KeyRound, LogOut, Plus, Smartphone, Upload, Users, X } from 'lucide-react';
-import { ALLOWED_MEMBERS, FAMILY_NAME } from '@/config/family';
+import {
+  ArrowDown,
+  ArrowUp,
+  BookOpen,
+  Check,
+  Copy,
+  Download,
+  KeyRound,
+  LogOut,
+  Pencil,
+  Plus,
+  Smartphone,
+  Trash2,
+  Upload,
+  UserPlus,
+  Users,
+  X,
+} from 'lucide-react';
 import { useAuth } from '@/hooks/useAuth';
+import { useHouseholds } from '@/hooks/useHouseholds';
 import {
   usePreferences,
   type ThemePreference,
@@ -16,11 +33,13 @@ import {
   type ParsedBackupPreview,
 } from '@/lib/exportData';
 import {
-  DEFAULT_PANTRY_STAPLES,
-  readPantryStaples,
-  savePantryStaples,
-} from '@/lib/pantry';
+  buildInviteUrl,
+  DEFAULT_NEW_HOUSEHOLD_AISLES,
+} from '@/lib/householdSettings';
+import { DEFAULT_PANTRY_STAPLES } from '@/lib/pantry';
 import { fetchMonthlyAiUsage, type MonthlyAiUsage } from '@/services/aiUsage';
+import type { HouseholdRole } from '@/types/household';
+import { SHOPPING_AISLES } from '@/types/shopping';
 
 interface BeforeInstallPromptEvent extends Event {
   prompt: () => Promise<void>;
@@ -38,8 +57,38 @@ const THEME_OPTIONS: readonly { value: ThemePreference; label: string }[] = [
   { value: 'system', label: 'System' },
 ];
 
+function formatShortDate(iso: string): string {
+  try {
+    return new Date(iso).toLocaleDateString('sv-SE', {
+      day: 'numeric',
+      month: 'short',
+    });
+  } catch {
+    return iso;
+  }
+}
+
 export function MorePage() {
-  const { member, isLiveSupabase, updatePassword, signOut } = useAuth();
+  const { member, userId, isLiveSupabase, updatePassword, signOut } = useAuth();
+  const {
+    households,
+    activeHousehold,
+    activeHouseholdId,
+    members,
+    invitations,
+    isOwner,
+    activeAisles,
+    activePantryStaples,
+    ourGroceriesEnabled,
+    switchHousehold,
+    createHousehold,
+    renameHousehold,
+    updateSettings,
+    createInvitation,
+    revokeInvitation,
+    removeMember,
+    leaveActiveHousehold,
+  } = useHouseholds();
   const { units, theme, setUnits, setTheme } = usePreferences();
   const { recipes, metaMap, addRecipe } = useRecipes();
   const { items: shoppingItems, uncheckedCount } = useShoppingList();
@@ -50,24 +99,55 @@ export function MorePage() {
   const [backupError, setBackupError] = useState<string | null>(null);
   const [importingBackup, setImportingBackup] = useState(false);
   const [importedBackupCount, setImportedBackupCount] = useState<number | null>(null);
-  const [pantryStaples, setPantryStaples] = useState<string[]>(() =>
-    readPantryStaples()
-  );
+
+  // Hushållshantering
+  const [hhError, setHhError] = useState<string | null>(null);
+  const [hhSuccess, setHhSuccess] = useState<string | null>(null);
+  const [newBookOpen, setNewBookOpen] = useState(false);
+  const [newBookName, setNewBookName] = useState('');
+  const [creatingBook, setCreatingBook] = useState(false);
+  const [renaming, setRenaming] = useState(false);
+  const [renameText, setRenameText] = useState('');
+  const [confirmRemoveUserId, setConfirmRemoveUserId] = useState<string | null>(null);
+  const [confirmLeave, setConfirmLeave] = useState(false);
+
+  // Inbjudningar
+  const [inviteEmail, setInviteEmail] = useState('');
+  const [inviteRole, setInviteRole] = useState<HouseholdRole>('member');
+  const [creatingInvite, setCreatingInvite] = useState(false);
+  const [latestInviteUrl, setLatestInviteUrl] = useState<string | null>(null);
+  const [copiedInviteId, setCopiedInviteId] = useState<string | null>(null);
+
+  // Skafferi & butikskategorier
   const [newStapleText, setNewStapleText] = useState('');
+  const [savingSettings, setSavingSettings] = useState(false);
+  const [newAisleText, setNewAisleText] = useState('');
+  const [aislesOpen, setAislesOpen] = useState(false);
+
+  // Lösenordsbyte
   const [changePwOpen, setChangePwOpen] = useState(false);
   const [newPassword, setNewPassword] = useState('');
   const [confirmNewPassword, setConfirmNewPassword] = useState('');
   const [savingPw, setSavingPw] = useState(false);
   const [pwError, setPwError] = useState<string | null>(null);
   const [pwSaved, setPwSaved] = useState(false);
+
   const [aiUsage, setAiUsage] = useState<MonthlyAiUsage | null>(null);
   const [installPrompt, setInstallPrompt] =
     useState<BeforeInstallPromptEvent | null>(null);
   const [installedApp, setInstalledApp] = useState(false);
 
   useEffect(() => {
-    void fetchMonthlyAiUsage().then(setAiUsage);
-  }, []);
+    void fetchMonthlyAiUsage(activeHouseholdId).then(setAiUsage);
+  }, [activeHouseholdId]);
+
+  useEffect(() => {
+    setRenaming(false);
+    setConfirmLeave(false);
+    setConfirmRemoveUserId(null);
+    setLatestInviteUrl(null);
+    setHhError(null);
+  }, [activeHouseholdId]);
 
   useEffect(() => {
     const onBeforeInstall = (e: Event) => {
@@ -86,9 +166,21 @@ export function MorePage() {
     };
   }, []);
 
+  const flashSuccess = (msg: string) => {
+    setHhSuccess(msg);
+    setTimeout(() => setHhSuccess((prev) => (prev === msg ? null : prev)), 3000);
+  };
+
   const totalCooked = Object.values(metaMap).reduce(
     (sum, m) => sum + m.cookCount,
     0
+  );
+
+  const ownerCount = members.filter((m) => m.role === 'owner').length;
+  const canLeaveCurrent = Boolean(
+    activeHousehold &&
+      households.length > 1 &&
+      (activeHousehold.role !== 'owner' || ownerCount > 1)
   );
 
   const handleExport = () => {
@@ -155,6 +247,60 @@ export function MorePage() {
     }
   };
 
+  const handleCopyInviteUrl = async (id: string, url: string) => {
+    try {
+      await navigator.clipboard.writeText(url);
+      setCopiedInviteId(id);
+      setTimeout(() => setCopiedInviteId(null), 2200);
+    } catch {
+      setLatestInviteUrl(url);
+    }
+  };
+
+  const savePantryList = async (next: string[]) => {
+    setSavingSettings(true);
+    setHhError(null);
+    try {
+      const cleaned = [
+        ...new Set(
+          next.map((s) => s.trim().toLowerCase()).filter((s) => s.length > 0)
+        ),
+      ];
+      await updateSettings({ pantry_staples: cleaned });
+    } catch (err) {
+      setHhError(
+        err instanceof Error ? err.message : 'Kunde inte spara basvaror.'
+      );
+    } finally {
+      setSavingSettings(false);
+    }
+  };
+
+  const saveAislesList = async (next: string[]) => {
+    const cleaned = next.map((a) => a.trim()).filter(Boolean);
+    if (cleaned.length === 0) return;
+    setSavingSettings(true);
+    setHhError(null);
+    try {
+      await updateSettings({ shopping_aisles: cleaned });
+    } catch (err) {
+      setHhError(
+        err instanceof Error ? err.message : 'Kunde inte spara butikskategorier.'
+      );
+    } finally {
+      setSavingSettings(false);
+    }
+  };
+
+  const moveAisle = (index: number, delta: -1 | 1) => {
+    const target = index + delta;
+    if (target < 0 || target >= activeAisles.length) return;
+    const copy = [...activeAisles];
+    const [moved] = copy.splice(index, 1);
+    copy.splice(target, 0, moved);
+    void saveAislesList(copy);
+  };
+
   return (
     <div className="px-5 pt-10 pb-8">
       <h1 className="font-serif-editorial text-[36px] leading-[1.08] font-medium tracking-[-0.015em] text-[var(--ink)]">
@@ -182,38 +328,488 @@ export function MorePage() {
         </div>
       </div>
 
+      {/* Kokböcker & medlemmar */}
       <section className="mt-6">
-        <div className="mb-2 flex items-center gap-2 text-[14px] font-bold text-[var(--ink)]">
-          <Users size={16} className="text-[var(--muted)]" />
-          <span>{FAMILY_NAME}</span>
+        <div className="mb-2 flex items-center justify-between gap-2">
+          <div className="flex items-center gap-2 text-[14px] font-bold text-[var(--ink)]">
+            <Users size={16} className="text-[var(--muted)]" />
+            <span>Kokbok & medlemmar</span>
+          </div>
+          <button
+            type="button"
+            onClick={() => {
+              setNewBookOpen((prev) => !prev);
+              setHhError(null);
+            }}
+            className="inline-flex h-8 items-center gap-1 rounded-full bg-[var(--acc-soft)] px-3 text-[12px] font-bold text-[var(--acc-text)] transition-opacity hover:opacity-90"
+          >
+            <Plus size={13} strokeWidth={2.5} />
+            Skapa ny kokbok
+          </button>
         </div>
+
+        {hhError && (
+          <div
+            role="alert"
+            className="mb-2.5 rounded-2xl bg-[var(--warn-soft)] px-3.5 py-2.5 text-[13px] font-medium text-[var(--warn-text)]"
+          >
+            {hhError}
+          </div>
+        )}
+
+        {hhSuccess && (
+          <div className="mb-2.5 rounded-2xl bg-[var(--herb-soft)] px-3.5 py-2.5 text-[13px] font-semibold text-[var(--herb-text)]">
+            {hhSuccess}
+          </div>
+        )}
+
+        {newBookOpen && (
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              const trimmed = newBookName.trim();
+              if (!trimmed) return;
+              setCreatingBook(true);
+              setHhError(null);
+              void createHousehold(trimmed)
+                .then((created) => {
+                  setNewBookName('');
+                  setNewBookOpen(false);
+                  flashSuccess(`Skapade och bytte till ${created.name}!`);
+                })
+                .catch((err) =>
+                  setHhError(
+                    err instanceof Error
+                      ? err.message
+                      : 'Kunde inte skapa kokboken.'
+                  )
+                )
+                .finally(() => setCreatingBook(false));
+            }}
+            className="linne-shadow mb-3 rounded-[20px] bg-[var(--surface)] p-3.5"
+          >
+            <div className="mb-2 text-[13px] font-bold text-[var(--ink)]">
+              Ny egen kokbok / hushåll
+            </div>
+            <div className="flex gap-2">
+              <input
+                type="text"
+                autoFocus
+                value={newBookName}
+                onChange={(e) => setNewBookName(e.target.value)}
+                placeholder="T.ex. Sommarstugan, Mormors recept..."
+                className="h-10 min-w-0 flex-1 rounded-xl border border-[var(--line2)] bg-[var(--bg)] px-3 text-[14px] text-[var(--ink)] outline-none placeholder:text-[var(--muted)]"
+              />
+              <button
+                type="submit"
+                disabled={creatingBook || !newBookName.trim()}
+                className="h-10 shrink-0 rounded-xl bg-[var(--acc)] px-4 text-[13px] font-semibold text-[var(--acc-ink)] disabled:opacity-50"
+              >
+                {creatingBook ? 'Skapar...' : 'Skapa'}
+              </button>
+            </div>
+          </form>
+        )}
+
+        {households.length > 1 && (
+          <div className="mb-3 flex flex-wrap gap-1.5">
+            {households.map((h) => {
+              const active = h.id === activeHouseholdId;
+              return (
+                <button
+                  key={h.id}
+                  type="button"
+                  onClick={() => {
+                    if (!active) void switchHousehold(h.id);
+                  }}
+                  className={`inline-flex h-9 items-center gap-1.5 rounded-full border px-3.5 text-[13px] font-semibold transition-colors ${
+                    active
+                      ? 'border-[var(--ink)] bg-[var(--ink)] text-[var(--bg)]'
+                      : 'border-[var(--line2)] bg-[var(--surface)] text-[var(--ink)] hover:bg-[var(--surface2)]'
+                  }`}
+                >
+                  <BookOpen size={13} />
+                  {h.name}
+                </button>
+              );
+            })}
+          </div>
+        )}
+
         <div className="linne-shadow rounded-[22px] bg-[var(--surface)] px-4 py-1">
-          {ALLOWED_MEMBERS.map((m) => {
-            const isCurrent = m.email === member?.email;
+          {activeHousehold && (
+            <div className="border-b border-[var(--line)] py-3">
+              {renaming ? (
+                <form
+                  onSubmit={(e) => {
+                    e.preventDefault();
+                    const trimmed = renameText.trim();
+                    if (!trimmed) return;
+                    setHhError(null);
+                    void renameHousehold(trimmed)
+                      .then(() => {
+                        setRenaming(false);
+                        flashSuccess('Namnet är uppdaterat!');
+                      })
+                      .catch((err) =>
+                        setHhError(
+                          err instanceof Error
+                            ? err.message
+                            : 'Kunde inte byta namn.'
+                        )
+                      );
+                  }}
+                  className="flex gap-2"
+                >
+                  <input
+                    type="text"
+                    autoFocus
+                    value={renameText}
+                    onChange={(e) => setRenameText(e.target.value)}
+                    className="h-10 min-w-0 flex-1 rounded-xl border border-[var(--line2)] bg-[var(--bg)] px-3 text-[14px] text-[var(--ink)] outline-none"
+                  />
+                  <button
+                    type="submit"
+                    className="h-10 rounded-xl bg-[var(--ink)] px-3.5 text-[13px] font-semibold text-[var(--bg)]"
+                  >
+                    Spara
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setRenaming(false)}
+                    className="h-10 rounded-xl border border-[var(--line2)] px-3 text-[13px] font-semibold text-[var(--ink)]"
+                  >
+                    Avbryt
+                  </button>
+                </form>
+              ) : (
+                <div className="flex items-center justify-between gap-2">
+                  <div className="min-w-0">
+                    <div className="truncate font-serif-editorial text-[22px] leading-tight font-medium text-[var(--ink)]">
+                      {activeHousehold.name}
+                    </div>
+                    <div className="text-[12px] text-[var(--muted)]">
+                      {members.length}{' '}
+                      {members.length === 1 ? 'medlem' : 'medlemmar'} · Din roll:{' '}
+                      {activeHousehold.role === 'owner' ? 'Ägare' : 'Medlem'}
+                    </div>
+                  </div>
+                  {isOwner && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setRenameText(activeHousehold.name);
+                        setRenaming(true);
+                      }}
+                      aria-label="Byt namn på kokboken"
+                      className="inline-flex h-9 shrink-0 items-center gap-1 rounded-full border border-[var(--line2)] px-3 text-[12px] font-semibold text-[var(--ink)] hover:bg-[var(--surface2)]"
+                    >
+                      <Pencil size={12} />
+                      Byt namn
+                    </button>
+                  )}
+                </div>
+              )}
+            </div>
+          )}
+
+          {members.map((m) => {
+            const isCurrent =
+              m.user_id === userId ||
+              (m.email && m.email.toLowerCase() === member?.email.toLowerCase());
+            const isLastOwner = m.role === 'owner' && ownerCount <= 1;
+            const canRemove = isOwner && !isCurrent && !isLastOwner && isLiveSupabase;
+            const confirming = confirmRemoveUserId === m.user_id;
+
             return (
               <div
-                key={m.email}
-                className="flex min-h-[60px] items-center gap-3 border-b border-[var(--line)] last:border-b-0"
+                key={m.user_id}
+                className="flex min-h-[60px] flex-wrap items-center gap-3 border-b border-[var(--line)] py-2 last:border-b-0"
               >
                 <span
                   className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full text-[15px] font-bold text-[#2A211B]"
-                  style={{ backgroundColor: m.avatarBg }}
+                  style={{ backgroundColor: m.avatar_bg }}
                 >
                   {m.initial}
                 </span>
                 <div className="min-w-0 flex-1">
-                  <div className="text-[16px] font-semibold text-[var(--ink)]">{m.name}</div>
-                  <div className="truncate text-[13px] text-[var(--muted)]">{m.email}</div>
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <span className="text-[16px] font-semibold text-[var(--ink)]">
+                      {m.display_name}
+                    </span>
+                    {m.role === 'owner' && (
+                      <span className="rounded-full bg-[var(--acc-soft)] px-2 py-0.5 text-[11px] font-bold text-[var(--acc-text)]">
+                        Ägare
+                      </span>
+                    )}
+                  </div>
+                  <div className="truncate text-[13px] text-[var(--muted)]">
+                    {m.email}
+                  </div>
                 </div>
-                {isCurrent && (
+
+                {isCurrent ? (
                   <span className="rounded-full bg-[var(--herb-soft)] px-2.5 py-1 text-[12px] font-bold text-[var(--herb-text)]">
                     Inloggad
                   </span>
-                )}
+                ) : canRemove ? (
+                  confirming ? (
+                    <div className="flex items-center gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setHhError(null);
+                          void removeMember(m.user_id)
+                            .then(() => {
+                              setConfirmRemoveUserId(null);
+                              flashSuccess(`${m.display_name} togs bort.`);
+                            })
+                            .catch((err) =>
+                              setHhError(
+                                err instanceof Error
+                                  ? err.message
+                                  : 'Kunde inte ta bort medlemmen.'
+                              )
+                            );
+                        }}
+                        className="h-8 rounded-full bg-[var(--danger)] px-3 text-[12px] font-semibold text-white"
+                      >
+                        Ta bort
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setConfirmRemoveUserId(null)}
+                        className="h-8 rounded-full border border-[var(--line2)] px-2.5 text-[12px] font-semibold text-[var(--ink)]"
+                      >
+                        Avbryt
+                      </button>
+                    </div>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => setConfirmRemoveUserId(m.user_id)}
+                      aria-label={`Ta bort ${m.display_name}`}
+                      className="flex h-8 w-8 items-center justify-center rounded-full text-[var(--muted)] hover:bg-[var(--surface2)] hover:text-[var(--danger)]"
+                    >
+                      <Trash2 size={15} />
+                    </button>
+                  )
+                ) : null}
               </div>
             );
           })}
+
+          {canLeaveCurrent && (
+            <div className="border-t border-[var(--line)] py-3">
+              {!confirmLeave ? (
+                <button
+                  type="button"
+                  onClick={() => setConfirmLeave(true)}
+                  className="text-[13px] font-semibold text-[var(--danger)] hover:underline"
+                >
+                  Lämna {activeHousehold?.name}
+                </button>
+              ) : (
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="text-[13px] text-[var(--ink)]">
+                    Lämna den här kokboken?
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setHhError(null);
+                      void leaveActiveHousehold()
+                        .then(() => {
+                          setConfirmLeave(false);
+                          flashSuccess('Du lämnade kokboken.');
+                        })
+                        .catch((err) =>
+                          setHhError(
+                            err instanceof Error
+                              ? err.message
+                              : 'Kunde inte lämna kokboken.'
+                          )
+                        );
+                    }}
+                    className="h-8 rounded-full bg-[var(--danger)] px-3 text-[12px] font-semibold text-white"
+                  >
+                    Ja, lämna
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setConfirmLeave(false)}
+                    className="h-8 rounded-full border border-[var(--line2)] px-3 text-[12px] font-semibold text-[var(--ink)]"
+                  >
+                    Avbryt
+                  </button>
+                </div>
+              )}
+            </div>
+          )}
         </div>
+
+        {/* Inbjudningar (endast för ägare i live-läge) */}
+        {isOwner && isLiveSupabase && activeHousehold && (
+          <div className="linne-shadow mt-3 rounded-[22px] bg-[var(--surface)] p-4">
+            <div className="flex items-center gap-2 text-[14px] font-bold text-[var(--ink)]">
+              <UserPlus size={15} className="text-[var(--acc-text)]" />
+              <span>Bjud in till {activeHousehold.name}</span>
+            </div>
+            <p className="mt-1 text-[13px] leading-relaxed text-[var(--muted)]">
+              Skapa en inbjudningslänk och dela den via sms eller mejl. Den
+              gäller i 7 dagar.
+            </p>
+
+            <form
+              onSubmit={(e) => {
+                e.preventDefault();
+                setCreatingInvite(true);
+                setHhError(null);
+                setLatestInviteUrl(null);
+                void createInvitation({
+                  email: inviteEmail.trim() || null,
+                  role: inviteRole,
+                })
+                  .then((inv) => {
+                    const url = buildInviteUrl(inv.token);
+                    setInviteEmail('');
+                    setLatestInviteUrl(url);
+                    flashSuccess('Inbjudningslänk skapad!');
+                  })
+                  .catch((err) =>
+                    setHhError(
+                      err instanceof Error
+                        ? err.message
+                        : 'Kunde inte skapa inbjudan.'
+                    )
+                  )
+                  .finally(() => setCreatingInvite(false));
+              }}
+              className="mt-3 space-y-2"
+            >
+              <div className="flex gap-2">
+                <input
+                  type="email"
+                  value={inviteEmail}
+                  onChange={(e) => setInviteEmail(e.target.value)}
+                  placeholder="E-postadress (valfritt)"
+                  className="h-10 min-w-0 flex-1 rounded-xl border border-[var(--line2)] bg-[var(--bg)] px-3 text-[14px] text-[var(--ink)] outline-none placeholder:text-[var(--muted)]"
+                />
+                <select
+                  aria-label="Roll för inbjudan"
+                  value={inviteRole}
+                  onChange={(e) => setInviteRole(e.target.value as HouseholdRole)}
+                  className="h-10 shrink-0 rounded-xl border border-[var(--line2)] bg-[var(--bg)] px-2.5 text-[13px] font-semibold text-[var(--ink)] outline-none"
+                >
+                  <option value="member">Medlem</option>
+                  <option value="owner">Ägare</option>
+                </select>
+              </div>
+              <button
+                type="submit"
+                disabled={creatingInvite}
+                className="flex h-10 w-full items-center justify-center gap-1.5 rounded-full bg-[var(--acc)] px-4 text-[14px] font-semibold text-[var(--acc-ink)] disabled:opacity-60"
+              >
+                <UserPlus size={15} />
+                {creatingInvite ? 'Skapar länk...' : 'Skapa inbjudningslänk'}
+              </button>
+            </form>
+
+            {latestInviteUrl && (
+              <div className="mt-3 rounded-2xl border border-[var(--herb)]/40 bg-[var(--herb-soft)] p-3">
+                <div className="text-[12px] font-bold text-[var(--herb-text)]">
+                  Ny länk redo att delas
+                </div>
+                <div className="mt-1.5 flex gap-2">
+                  <input
+                    type="text"
+                    readOnly
+                    value={latestInviteUrl}
+                    onFocus={(e) => e.currentTarget.select()}
+                    className="h-9 min-w-0 flex-1 rounded-lg border border-[var(--line2)] bg-[var(--surface)] px-2.5 text-[12px] text-[var(--ink)] outline-none"
+                  />
+                  <button
+                    type="button"
+                    onClick={() =>
+                      void handleCopyInviteUrl('latest', latestInviteUrl)
+                    }
+                    className="inline-flex h-9 shrink-0 items-center gap-1 rounded-lg bg-[var(--ink)] px-3 text-[12px] font-semibold text-[var(--bg)]"
+                  >
+                    {copiedInviteId === 'latest' ? (
+                      <>
+                        <Check size={13} /> Kopierad
+                      </>
+                    ) : (
+                      <>
+                        <Copy size={13} /> Kopiera
+                      </>
+                    )}
+                  </button>
+                </div>
+              </div>
+            )}
+
+            {invitations.length > 0 && (
+              <div className="mt-3 border-t border-[var(--line)] pt-2.5">
+                <div className="mb-1.5 text-[12px] font-bold text-[var(--muted)]">
+                  Aktiva inbjudningar ({invitations.length})
+                </div>
+                <div className="space-y-1.5">
+                  {invitations.map((inv) => {
+                    const url = buildInviteUrl(inv.token);
+                    return (
+                      <div
+                        key={inv.id}
+                        className="flex items-center justify-between gap-2 rounded-xl bg-[var(--bg)] px-3 py-2 text-[13px]"
+                      >
+                        <div className="min-w-0 flex-1">
+                          <div className="truncate font-semibold text-[var(--ink)]">
+                            {inv.email ?? 'Öppen länk'}
+                          </div>
+                          <div className="text-[11px] text-[var(--muted)]">
+                            {inv.role === 'owner' ? 'Ägare' : 'Medlem'} · t.o.m.{' '}
+                            {formatShortDate(inv.expires_at)}
+                          </div>
+                        </div>
+                        <div className="flex shrink-0 items-center gap-1">
+                          <button
+                            type="button"
+                            onClick={() => void handleCopyInviteUrl(inv.id, url)}
+                            className="inline-flex h-8 items-center gap-1 rounded-lg border border-[var(--line2)] bg-[var(--surface)] px-2.5 text-[12px] font-semibold text-[var(--ink)]"
+                          >
+                            {copiedInviteId === inv.id ? (
+                              <Check size={13} className="text-[var(--herb)]" />
+                            ) : (
+                              <Copy size={13} />
+                            )}
+                            {copiedInviteId === inv.id ? 'Kopierad' : 'Kopiera'}
+                          </button>
+                          <button
+                            type="button"
+                            aria-label="Återkalla inbjudan"
+                            onClick={() => {
+                              setHhError(null);
+                              void revokeInvitation(inv.id).catch((err) =>
+                                setHhError(
+                                  err instanceof Error
+                                    ? err.message
+                                    : 'Kunde inte återkalla inbjudan.'
+                                )
+                              );
+                            }}
+                            className="flex h-8 w-8 items-center justify-center rounded-lg text-[var(--muted)] hover:bg-[var(--surface2)] hover:text-[var(--danger)]"
+                          >
+                            <X size={15} />
+                          </button>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
+          </div>
+        )}
       </section>
 
       <section className="mt-6">
@@ -262,78 +858,222 @@ export function MorePage() {
         </div>
       </section>
 
+      {/* Skafferi / Basvaror */}
       <section className="mt-6">
         <div className="mb-2 flex items-center justify-between">
           <span className="text-[14px] font-bold text-[var(--ink)]">
             Skafferi / Basvaror
           </span>
-          <button
-            type="button"
-            onClick={() => {
-              const reset = savePantryStaples([...DEFAULT_PANTRY_STAPLES]);
-              setPantryStaples(reset);
-            }}
-            className="text-[12px] font-semibold text-[var(--muted)] hover:text-[var(--ink)]"
-          >
-            Återställ standard
-          </button>
+          {(isOwner || !isLiveSupabase) && (
+            <button
+              type="button"
+              disabled={savingSettings}
+              onClick={() => void savePantryList([...DEFAULT_PANTRY_STAPLES])}
+              className="text-[12px] font-semibold text-[var(--muted)] hover:text-[var(--ink)] disabled:opacity-50"
+            >
+              Återställ standard
+            </button>
+          )}
         </div>
         <div className="linne-shadow rounded-[22px] bg-[var(--surface)] p-4">
           <p className="text-[13px] leading-relaxed text-[var(--muted)]">
             Dessa varor är automatiskt urkryssade när du skickar recept eller
             veckomenyn till inköpslistan.
+            {isLiveSupabase && !isOwner && (
+              <> Ägaren av kokboken kan ändra basvarorna.</>
+            )}
           </p>
           <div className="mt-3 flex flex-wrap gap-1.5">
-            {pantryStaples.map((staple) => (
+            {activePantryStaples.map((staple) => (
               <span
                 key={staple}
                 className="inline-flex h-8 items-center gap-1 rounded-full border border-[var(--line2)] bg-[var(--bg)] px-3 text-[13px] font-semibold text-[var(--ink)]"
               >
                 {staple}
-                <button
-                  type="button"
-                  aria-label={`Ta bort ${staple}`}
-                  onClick={() => {
-                    const next = savePantryStaples(
-                      pantryStaples.filter((s) => s !== staple)
-                    );
-                    setPantryStaples(next);
-                  }}
-                  className="ml-0.5 text-[var(--muted)] hover:text-[var(--danger)]"
-                >
-                  <X size={13} />
-                </button>
+                {(isOwner || !isLiveSupabase) && (
+                  <button
+                    type="button"
+                    disabled={savingSettings}
+                    aria-label={`Ta bort ${staple}`}
+                    onClick={() =>
+                      void savePantryList(
+                        activePantryStaples.filter((s) => s !== staple)
+                      )
+                    }
+                    className="ml-0.5 text-[var(--muted)] hover:text-[var(--danger)]"
+                  >
+                    <X size={13} />
+                  </button>
+                )}
               </span>
             ))}
           </div>
-          <form
-            onSubmit={(e) => {
-              e.preventDefault();
-              const trimmed = newStapleText.trim();
-              if (!trimmed) return;
-              const next = savePantryStaples([...pantryStaples, trimmed]);
-              setPantryStaples(next);
-              setNewStapleText('');
-            }}
-            className="mt-3 flex gap-2"
-          >
-            <input
-              type="text"
-              value={newStapleText}
-              onChange={(e) => setNewStapleText(e.target.value)}
-              placeholder="Lägg till basvara, t.ex. soja..."
-              className="h-10 min-w-0 flex-1 rounded-xl border border-[var(--line2)] bg-[var(--bg)] px-3 text-[14px] text-[var(--ink)] outline-none placeholder:text-[var(--muted)]"
-            />
-            <button
-              type="submit"
-              disabled={!newStapleText.trim()}
-              className="inline-flex h-10 shrink-0 items-center gap-1 rounded-xl bg-[var(--ink)] px-3.5 text-[13px] font-semibold text-[var(--bg)] disabled:opacity-40"
+          {(isOwner || !isLiveSupabase) && (
+            <form
+              onSubmit={(e) => {
+                e.preventDefault();
+                const trimmed = newStapleText.trim();
+                if (!trimmed) return;
+                void savePantryList([...activePantryStaples, trimmed]).then(() =>
+                  setNewStapleText('')
+                );
+              }}
+              className="mt-3 flex gap-2"
             >
-              <Plus size={14} />
-              Lägg till
-            </button>
-          </form>
+              <input
+                type="text"
+                value={newStapleText}
+                onChange={(e) => setNewStapleText(e.target.value)}
+                placeholder="Lägg till basvara, t.ex. soja..."
+                className="h-10 min-w-0 flex-1 rounded-xl border border-[var(--line2)] bg-[var(--bg)] px-3 text-[14px] text-[var(--ink)] outline-none placeholder:text-[var(--muted)]"
+              />
+              <button
+                type="submit"
+                disabled={!newStapleText.trim() || savingSettings}
+                className="inline-flex h-10 shrink-0 items-center gap-1 rounded-xl bg-[var(--ink)] px-3.5 text-[13px] font-semibold text-[var(--bg)] disabled:opacity-40"
+              >
+                <Plus size={14} />
+                Lägg till
+              </button>
+            </form>
+          )}
         </div>
+      </section>
+
+      {/* Butikskategorier */}
+      <section className="mt-5">
+        <div className="mb-2 flex items-center justify-between">
+          <button
+            type="button"
+            onClick={() => setAislesOpen((prev) => !prev)}
+            className="text-[14px] font-bold text-[var(--ink)]"
+          >
+            Butikskategorier ({activeAisles.length})
+          </button>
+          <button
+            type="button"
+            onClick={() => setAislesOpen((prev) => !prev)}
+            className="text-[12px] font-semibold text-[var(--acc-text)]"
+          >
+            {aislesOpen ? 'Dölj' : 'Visa'}
+          </button>
+        </div>
+
+        {aislesOpen && (
+          <div className="linne-shadow rounded-[22px] bg-[var(--surface)] p-4">
+            <div className="mb-2.5 flex items-center justify-between gap-2">
+              <p className="text-[13px] text-[var(--muted)]">
+                Ordning i inköpslistan för {activeHousehold?.name}.
+              </p>
+              {(isOwner || !isLiveSupabase) && (
+                <button
+                  type="button"
+                  disabled={savingSettings}
+                  onClick={() =>
+                    void saveAislesList(
+                      ourGroceriesEnabled
+                        ? [...SHOPPING_AISLES]
+                        : [...DEFAULT_NEW_HOUSEHOLD_AISLES]
+                    )
+                  }
+                  className="shrink-0 text-[12px] font-semibold text-[var(--muted)] hover:text-[var(--ink)]"
+                >
+                  Återställ
+                </button>
+              )}
+            </div>
+
+            <div className="space-y-1.5">
+              {activeAisles.map((aisle, idx) => (
+                <div
+                  key={aisle}
+                  className="flex items-center justify-between gap-2 rounded-xl bg-[var(--bg)] px-3 py-2 text-[14px]"
+                >
+                  <span className="min-w-0 flex-1 truncate font-medium text-[var(--ink)]">
+                    {aisle}
+                  </span>
+                  {(isOwner || !isLiveSupabase) && (
+                    <div className="flex shrink-0 items-center gap-0.5">
+                      <button
+                        type="button"
+                        disabled={idx === 0 || savingSettings}
+                        onClick={() => moveAisle(idx, -1)}
+                        aria-label={`Flytta upp ${aisle}`}
+                        className="flex h-7 w-7 items-center justify-center rounded-lg text-[var(--muted)] hover:bg-[var(--surface2)] disabled:opacity-30"
+                      >
+                        <ArrowUp size={14} />
+                      </button>
+                      <button
+                        type="button"
+                        disabled={
+                          idx === activeAisles.length - 1 || savingSettings
+                        }
+                        onClick={() => moveAisle(idx, 1)}
+                        aria-label={`Flytta ner ${aisle}`}
+                        className="flex h-7 w-7 items-center justify-center rounded-lg text-[var(--muted)] hover:bg-[var(--surface2)] disabled:opacity-30"
+                      >
+                        <ArrowDown size={14} />
+                      </button>
+                      {activeAisles.length > 1 && (
+                        <button
+                          type="button"
+                          disabled={savingSettings}
+                          onClick={() =>
+                            void saveAislesList(
+                              activeAisles.filter((a) => a !== aisle)
+                            )
+                          }
+                          aria-label={`Ta bort ${aisle}`}
+                          className="flex h-7 w-7 items-center justify-center rounded-lg text-[var(--muted)] hover:bg-[var(--surface2)] hover:text-[var(--danger)]"
+                        >
+                          <X size={14} />
+                        </button>
+                      )}
+                    </div>
+                  )}
+                </div>
+              ))}
+            </div>
+
+            {(isOwner || !isLiveSupabase) && (
+              <form
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  const trimmed = newAisleText.trim();
+                  if (!trimmed) return;
+                  if (
+                    activeAisles.some(
+                      (a) => a.toLowerCase() === trimmed.toLowerCase()
+                    )
+                  ) {
+                    setNewAisleText('');
+                    return;
+                  }
+                  void saveAislesList([...activeAisles, trimmed]).then(() =>
+                    setNewAisleText('')
+                  );
+                }}
+                className="mt-3 flex gap-2"
+              >
+                <input
+                  type="text"
+                  value={newAisleText}
+                  onChange={(e) => setNewAisleText(e.target.value)}
+                  placeholder="Ny kategori, t.ex. Asiatiskt..."
+                  className="h-10 min-w-0 flex-1 rounded-xl border border-[var(--line2)] bg-[var(--bg)] px-3 text-[14px] text-[var(--ink)] outline-none placeholder:text-[var(--muted)]"
+                />
+                <button
+                  type="submit"
+                  disabled={!newAisleText.trim() || savingSettings}
+                  className="inline-flex h-10 shrink-0 items-center gap-1 rounded-xl bg-[var(--ink)] px-3.5 text-[13px] font-semibold text-[var(--bg)] disabled:opacity-40"
+                >
+                  <Plus size={14} />
+                  Lägg till
+                </button>
+              </form>
+            )}
+          </div>
+        )}
       </section>
 
       <section className="mt-6">
@@ -426,7 +1166,11 @@ export function MorePage() {
             <div className="border-t border-[var(--line)] px-4 py-3 text-[13px] text-[var(--muted)]">
               Importer & översättningar denna månad:{' '}
               <strong className="text-[var(--ink)]">{aiUsage.totalImports} st</strong>{' '}
-              ({aiUsage.aiCalls} med AI · ca{' '}
+              ({aiUsage.aiCalls}
+              {activeHousehold?.settings.ai_monthly_limit
+                ? ` / ${activeHousehold.settings.ai_monthly_limit}`
+                : ''}{' '}
+              med AI · ca{' '}
               {aiUsage.estimatedCostSek.toFixed(2).replace('.', ',')} kr)
             </div>
           )}

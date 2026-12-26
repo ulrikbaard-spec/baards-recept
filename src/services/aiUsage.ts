@@ -6,7 +6,9 @@ export interface MonthlyAiUsage {
   estimatedCostSek: number;
 }
 
-export async function fetchMonthlyAiUsage(): Promise<MonthlyAiUsage | null> {
+export async function fetchMonthlyAiUsage(
+  householdId?: string | null
+): Promise<MonthlyAiUsage | null> {
   if (!isSupabaseConfigured || !supabase) return null;
 
   const now = new Date();
@@ -14,10 +16,16 @@ export async function fetchMonthlyAiUsage(): Promise<MonthlyAiUsage | null> {
     Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1)
   ).toISOString();
 
-  const { data, error } = await supabase
+  let query = supabase
     .from('ai_usage')
     .select('used_ai, estimated_cost_sek')
     .gte('created_at', monthStart);
+
+  if (householdId) {
+    query = query.eq('household_id', householdId);
+  }
+
+  const { data, error } = await query;
 
   if (error || !data) return null;
 

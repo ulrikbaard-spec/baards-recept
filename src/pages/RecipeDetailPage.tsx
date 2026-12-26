@@ -26,20 +26,18 @@ import {
   ShoppingPickerModal,
   type ShoppingCandidate,
 } from '@/components/ShoppingPickerModal';
-import {
-  ALLOWED_MEMBERS,
-  FAMILY_NAME,
-  getFamilyMemberByEmail,
-} from '@/config/family';
+import { FAMILY_NAME } from '@/config/family';
 import { useAuth } from '@/hooks/useAuth';
 import { useCollections } from '@/hooks/useCollections';
+import { useHouseholds } from '@/hooks/useHouseholds';
 import { useMealPlan } from '@/hooks/useMealPlan';
 import { usePreferences } from '@/hooks/usePreferences';
 import { useRecipes } from '@/hooks/useRecipes';
 import { useShoppingList } from '@/hooks/useShoppingList';
 import { getIsoWeekNumber, getWeekDays } from '@/lib/mealPlan';
-import { isPantryStaple, readPantryStaples } from '@/lib/pantry';
+import { isPantryStaple } from '@/lib/pantry';
 import { getDefaultDisplayServings, scaleIngredient } from '@/lib/scaling';
+import { lookupRecipeHouseholdId } from '@/services/recipes';
 import {
   buildCookedAtIsoFromDate,
   formatRatingSv,
@@ -77,7 +75,17 @@ function getRecipeInitials(title: string): string {
 export function RecipeDetailPage() {
   const { id } = useParams<{ id: string }>();
   const navigate = useNavigate();
-  const { member } = useAuth();
+  const { member, isLiveSupabase } = useAuth();
+  const {
+    households,
+    activeHousehold,
+    activeHouseholdId,
+    members: householdMembers,
+    activePantryStaples,
+    loading: householdsLoading,
+    getMemberByEmail,
+    switchHousehold,
+  } = useHouseholds();
   const {
     getRecipeById,
     getRecipeMeta,
@@ -150,6 +158,10 @@ export function RecipeDetailPage() {
   const [deletingLogId, setDeletingLogId] = useState<string | null>(null);
   const [cookModeOpen, setCookModeOpen] = useState(false);
   const [shoppingPickerOpen, setShoppingPickerOpen] = useState(false);
+  const [autoSwitchingToName, setAutoSwitchingToName] = useState<string | null>(null);
+  const [checkedCrossHouseholdForId, setCheckedCrossHouseholdForId] = useState<
+    string | null
+  >(null);
 
   const recipeCollections = id ? getCollectionsForRecipe(id) : [];
 
@@ -169,6 +181,48 @@ export function RecipeDetailPage() {
   useEffect(() => {
     setNoteText(myState?.personal_note ?? '');
   }, [id, myState?.personal_note]);
+
+  useEffect(() => {
+    if (
+      !isLiveSupabase ||
+      !id ||
+      loading ||
+      householdsLoading ||
+      recipe ||
+      checkedCrossHouseholdForId === id
+    ) {
+      return;
+    }
+
+    let cancelled = false;
+    setCheckedCrossHouseholdForId(id);
+    void lookupRecipeHouseholdId(id).then(async (foundHouseholdId) => {
+      if (cancelled || !foundHouseholdId) return;
+      if (foundHouseholdId === activeHouseholdId) return;
+      const target = households.find((h) => h.id === foundHouseholdId);
+      if (!target) return;
+      setAutoSwitchingToName(target.name);
+      try {
+        await switchHousehold(foundHouseholdId);
+      } finally {
+        if (!cancelled) setAutoSwitchingToName(null);
+      }
+    });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [
+    activeHouseholdId,
+    checkedCrossHouseholdForId,
+    households,
+    householdsLoading,
+    id,
+    isLiveSupabase,
+    loading,
+    recipe,
+    switchHousehold,
+  ]);
 
   useEffect(() => {
     if (!recipe) return;
@@ -234,10 +288,12 @@ export function RecipeDetailPage() {
     return groups;
   }, [activeIngredients, recipe]);
 
-  if (loading) {
+  if (loading || autoSwitchingToName) {
     return (
       <div className="px-5 py-16 text-center text-[var(--muted)]">
-        Hämtar recept...
+        {autoSwitchingToName
+          ? `Byter till ${autoSwitchingToName}...`
+          : 'Hämtar recept...'}
       </div>
     );
   }
@@ -1018,7 +1074,7 @@ export function RecipeDetailPage() {
           <div className="flex items-start justify-between gap-3">
             <div>
               <h2 className="font-serif-editorial text-[24px] leading-tight font-medium text-[var(--ink)]">
-                {FAMILY_NAME}
+                {activeHousehold?.name ?? FAMILY_NAME}
               </h2>
               <p className="mt-0.5 text-[14px] text-[var(--muted)]">
                 {meta.cookCount > 0
@@ -1199,18 +1255,18 @@ export function RecipeDetailPage() {
           })()}
 
           <div className="mt-4 divide-y divide-[var(--line)]/60">
-            {ALLOWED_MEMBERS.map((fam) => {
-              const famRating = meta.userStates[fam.email]?.rating ?? null;
+            {householdMembers.map((fam) => {
+              const famRating = meta.userStates[fam.email.toLowerCase()]?.rating ?? null;
               return (
-                <div key={fam.email} className="flex items-center gap-3 py-2">
+                <div key={fam.user_id} className="flex items-center gap-3 py-2">
                   <span
                     className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-[13px] font-bold text-[#2A211B]"
-                    style={{ backgroundColor: fam.avatarBg }}
+                    style={{ backgroundColor: fam.avatar_bg }}
                   >
                     {fam.initial}
                   </span>
                   <span className="flex-1 text-[15px] font-medium text-[var(--ink)]">
-                    {fam.name}
+                    {fam.display_name}
                   </span>
                   {famRating !== null ? (
                     <span className="flex items-center gap-0.5" aria-label={`${famRating} av 5`}>
@@ -1257,7 +1313,7 @@ export function RecipeDetailPage() {
               {historyExpanded && (
                 <div className="mt-2 space-y-1.5">
                   {meta.cookLogs.map((entry) => {
-                    const who = getFamilyMemberByEmail(entry.cooked_by_email);
+                    const who = getMemberByEmail(entry.cooked_by_email);
                     return (
                       <div
                         key={entry.id}
@@ -1386,7 +1442,7 @@ export function RecipeDetailPage() {
 
       {shoppingPickerOpen &&
         (() => {
-          const staples = readPantryStaples();
+          const staples = activePantryStaples;
           const candidates: ShoppingCandidate[] = activeIngredients.map((ing) => {
             const fmt = formatScaledIngredient(
               ing,

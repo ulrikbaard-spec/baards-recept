@@ -6,6 +6,7 @@ import React, {
   useState,
 } from 'react';
 import { useAuth } from '@/hooks/useAuth';
+import { useHouseholds } from '@/hooks/useHouseholds';
 import {
   createCollectionInStore,
   deleteCollectionInStore,
@@ -28,16 +29,25 @@ interface CollectionsContextValue {
 const CollectionsContext = createContext<CollectionsContextValue | null>(null);
 
 export function CollectionsProvider({ children }: { children: React.ReactNode }) {
-  const { member } = useAuth();
+  const { member, isLiveSupabase } = useAuth();
+  const { activeHouseholdId, loading: householdsLoading } = useHouseholds();
   const [collections, setCollections] = useState<RecipeCollection[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
   const refresh = useCallback(async () => {
+    if (isLiveSupabase && householdsLoading) return;
+    if (isLiveSupabase && !activeHouseholdId) {
+      setCollections([]);
+      setError(null);
+      setLoading(false);
+      return;
+    }
+
     setLoading(true);
     setError(null);
     try {
-      const list = await fetchCollections();
+      const list = await fetchCollections(activeHouseholdId);
       setCollections(list);
     } catch (err) {
       setError(
@@ -46,24 +56,25 @@ export function CollectionsProvider({ children }: { children: React.ReactNode })
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [activeHouseholdId, householdsLoading, isLiveSupabase]);
 
   useEffect(() => {
     void refresh();
-  }, [member?.email, refresh]);
+  }, [member?.email, activeHouseholdId, householdsLoading, refresh]);
 
   const createCollection = useCallback(
     async (name: string) => {
       const created = await createCollectionInStore(
         name,
-        member?.email ?? 'ulrik@baard.se'
+        member?.email ?? 'ulrik@baard.se',
+        activeHouseholdId
       );
       setCollections((prev) =>
         [...prev, created].sort((a, b) => a.name.localeCompare(b.name, 'sv'))
       );
       return created;
     },
-    [member?.email]
+    [activeHouseholdId, member?.email]
   );
 
   const deleteCollection = useCallback(async (id: string) => {
