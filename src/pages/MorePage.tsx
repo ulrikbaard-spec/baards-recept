@@ -1,4 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
+import { Link } from 'react-router-dom';
 import {
   ArrowDown,
   ArrowUp,
@@ -10,6 +11,7 @@ import {
   LogOut,
   Pencil,
   Plus,
+  ShieldCheck,
   Smartphone,
   Trash2,
   Upload,
@@ -69,7 +71,14 @@ function formatShortDate(iso: string): string {
 }
 
 export function MorePage() {
-  const { member, userId, isLiveSupabase, updatePassword, signOut } = useAuth();
+  const {
+    member,
+    userId,
+    isSuperAdmin,
+    isLiveSupabase,
+    updatePassword,
+    signOut,
+  } = useAuth();
   const {
     households,
     activeHousehold,
@@ -1207,6 +1216,30 @@ export function MorePage() {
           )}
         </div>
       </section>
+
+      {isSuperAdmin && isLiveSupabase && (
+        <section className="mt-6">
+          <div className="mb-2 text-[14px] font-bold text-[var(--ink)]">
+            Administration
+          </div>
+          <Link
+            to="/admin"
+            className="linne-shadow flex items-center gap-3 rounded-[22px] bg-[var(--surface)] p-4 transition-colors hover:bg-[var(--surface2)]"
+          >
+            <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl bg-[var(--acc-soft)] text-[var(--acc-text)]">
+              <ShieldCheck size={20} />
+            </span>
+            <div className="min-w-0 flex-1">
+              <div className="text-[16px] font-semibold text-[var(--ink)]">
+                Systemadmin
+              </div>
+              <div className="text-[13px] text-[var(--muted)]">
+                Hantera användare, kokböcker, inbjudningar & AI-gränser
+              </div>
+            </div>
+          </Link>
+        </section>
+      )}
 
       <section className="mt-6">
         <div className="mb-2 text-[14px] font-bold text-[var(--ink)]">Konto</div>
