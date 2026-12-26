@@ -4,23 +4,35 @@ import {
   Copy,
   Download,
   FileText,
+  Globe,
   Image as ImageIcon,
   Link2,
+  Link2Off,
   Loader2,
   Share2,
   X,
 } from 'lucide-react';
+import { buildSharedRecipeUrl } from '@/lib/householdSettings';
 import { sanitizeExportFilename } from '@/lib/pdfBuilder';
 import {
   renderRecipeImageBlob,
   renderRecipePdfBlob,
   type RecipeCardExportInput,
 } from '@/lib/recipeCardExport';
+import {
+  getActiveRecipeShareLink,
+  getOrCreateRecipeShareLink,
+  revokeRecipeShareLink,
+  type RecipeShareLinkRecord,
+} from '@/services/sharedRecipes';
 
 interface ShareRecipeModalProps {
   exportInput: RecipeCardExportInput;
   recipeUrl: string;
   shareText: string;
+  recipeId?: string;
+  householdId?: string | null;
+  isLiveSupabase?: boolean;
   onClose: () => void;
 }
 
@@ -76,8 +88,17 @@ export function ShareRecipeModal({
   exportInput,
   recipeUrl,
   shareText,
+  recipeId,
+  householdId,
+  isLiveSupabase,
   onClose,
 }: ShareRecipeModalProps) {
+  const canCreateShareLink = Boolean(isLiveSupabase && recipeId && householdId);
+  const [shareLink, setShareLink] = useState<RecipeShareLinkRecord | null>(null);
+  const [shareLinkLoading, setShareLinkLoading] = useState(canCreateShareLink);
+  const [shareLinkBusy, setShareLinkBusy] = useState(false);
+  const [shareLinkFeedback, setShareLinkFeedback] = useState<string | null>(null);
+
   const [pdfBlob, setPdfBlob] = useState<Blob | null>(null);
   const [pdfBusy, setPdfBusy] = useState(false);
   const [pdfFeedback, setPdfFeedback] = useState<string | null>(null);
@@ -90,6 +111,25 @@ export function ShareRecipeModal({
   const [textFeedback, setTextFeedback] = useState<string | null>(null);
   const [showManualText, setShowManualText] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!canCreateShareLink || !recipeId) {
+      setShareLinkLoading(false);
+      return;
+    }
+    let active = true;
+    setShareLinkLoading(true);
+    void getActiveRecipeShareLink(recipeId)
+      .then((record) => {
+        if (active) setShareLink(record);
+      })
+      .finally(() => {
+        if (active) setShareLinkLoading(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [canCreateShareLink, recipeId]);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -259,6 +299,73 @@ export function ShareRecipeModal({
     }
   };
 
+  const sharedUrl = shareLink ? buildSharedRecipeUrl(shareLink.token) : '';
+
+  const handleCreateShareLink = async () => {
+    if (!recipeId || !householdId) return;
+    setError(null);
+    setShareLinkBusy(true);
+    try {
+      const record = await getOrCreateRecipeShareLink(recipeId, householdId);
+      setShareLink(record);
+      const url = buildSharedRecipeUrl(record.token);
+      const copied = await copyString(url);
+      flash(setShareLinkFeedback, copied ? 'Skapad & kopierad!' : 'Länk skapad!');
+    } catch (err) {
+      setError(
+        err instanceof Error ? err.message : 'Kunde inte skapa delningslänken.'
+      );
+    } finally {
+      setShareLinkBusy(false);
+    }
+  };
+
+  const handleCopyShareLink = async () => {
+    if (!sharedUrl) return;
+    const ok = await copyString(sharedUrl);
+    if (ok) {
+      flash(setShareLinkFeedback, 'Länk kopierad!');
+    } else {
+      setError('Markera länken i fältet för att kopiera den manuellt.');
+    }
+  };
+
+  const handleNativeShareLink = async () => {
+    if (!sharedUrl) return;
+    setError(null);
+    if (typeof navigator.share === 'function') {
+      try {
+        await navigator.share({
+          title: exportInput.title,
+          text: `Kolla in receptet "${exportInput.title}" – öppna länken för att spara det i din kokbok!`,
+          url: sharedUrl,
+        });
+        flash(setShareLinkFeedback, 'Delad!');
+        return;
+      } catch (err) {
+        if (isAbortError(err)) return;
+      }
+    }
+    await handleCopyShareLink();
+  };
+
+  const handleRevokeShareLink = async () => {
+    if (!recipeId) return;
+    setError(null);
+    setShareLinkBusy(true);
+    try {
+      await revokeRecipeShareLink(recipeId);
+      setShareLink(null);
+      flash(setShareLinkFeedback, 'Länk avstängd.');
+    } catch (err) {
+      setError(
+        err instanceof Error ? err.message : 'Kunde inte stänga av delningslänken.'
+      );
+    } finally {
+      setShareLinkBusy(false);
+    }
+  };
+
   const metaSummary = [
     `${exportInput.servings} ${exportInput.servings === 1 ? 'portion' : 'portioner'}`,
     exportInput.unitSystem === 'us' ? 'US-mått' : 'Metriskt',
@@ -304,6 +411,102 @@ export function ShareRecipeModal({
             className="rounded-2xl bg-[var(--warn-soft)] px-3.5 py-2.5 text-[13px] font-medium text-[var(--warn-text)]"
           >
             {error}
+          </div>
+        )}
+
+        {/* 0. Publik delningslänk mellan kokböcker */}
+        {canCreateShareLink && (
+          <div className="linne-shadow rounded-[22px] bg-[var(--surface)] p-4">
+            <div className="flex items-start gap-3">
+              <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl bg-[var(--herb-soft)] text-[var(--herb-text)]">
+                <Globe size={20} />
+              </span>
+              <div className="min-w-0 flex-1">
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <h3 className="text-[16px] font-bold text-[var(--ink)]">
+                    Delningslänk (mellan kokböcker)
+                  </h3>
+                  <span className="rounded-full bg-[var(--herb-soft)] px-2 py-0.5 text-[11px] font-bold text-[var(--herb-text)]">
+                    1-klicks import
+                  </span>
+                </div>
+                <p className="mt-0.5 text-[13px] text-[var(--muted)]">
+                  Skicka länken till någon med en annan kokbok – de kan läsa och spara receptet direkt.
+                </p>
+              </div>
+            </div>
+
+            {shareLinkLoading ? (
+              <div className="mt-3 flex items-center gap-2 text-[13px] text-[var(--muted)]">
+                <Loader2 size={14} className="animate-spin" />
+                Kontrollerar länk...
+              </div>
+            ) : shareLink ? (
+              <div className="mt-3 space-y-2.5">
+                <input
+                  type="text"
+                  readOnly
+                  aria-label="Publik delningslänk"
+                  value={sharedUrl}
+                  onFocus={(e) => e.currentTarget.select()}
+                  className="h-9 w-full rounded-xl border border-[var(--line2)] bg-[var(--bg)] px-3 text-[12px] text-[var(--ink)] outline-none"
+                />
+                <div className="flex gap-2">
+                  <button
+                    type="button"
+                    disabled={shareLinkBusy}
+                    onClick={() => void handleCopyShareLink()}
+                    className="flex h-10 flex-1 items-center justify-center gap-1.5 rounded-full bg-[var(--acc)] px-3 text-[13px] font-semibold text-[var(--acc-ink)] disabled:opacity-60"
+                  >
+                    {shareLinkFeedback ? (
+                      <Check size={15} strokeWidth={2.6} />
+                    ) : (
+                      <Copy size={14} />
+                    )}
+                    {shareLinkFeedback ?? 'Kopiera länk'}
+                  </button>
+                  <button
+                    type="button"
+                    disabled={shareLinkBusy}
+                    onClick={() => void handleNativeShareLink()}
+                    className="inline-flex h-10 shrink-0 items-center gap-1.5 rounded-full border border-[var(--line2)] bg-[var(--bg)] px-3.5 text-[13px] font-semibold text-[var(--ink)] disabled:opacity-50"
+                  >
+                    <Share2 size={14} />
+                    Dela länk
+                  </button>
+                </div>
+                <button
+                  type="button"
+                  disabled={shareLinkBusy}
+                  onClick={() => void handleRevokeShareLink()}
+                  className="inline-flex items-center gap-1 text-[12px] font-semibold text-[var(--muted)] hover:text-[var(--danger)] disabled:opacity-50"
+                >
+                  <Link2Off size={13} />
+                  Stäng av länk
+                </button>
+              </div>
+            ) : (
+              <div className="mt-3 flex items-center justify-between gap-2">
+                <button
+                  type="button"
+                  disabled={shareLinkBusy}
+                  onClick={() => void handleCreateShareLink()}
+                  className="flex h-10 flex-1 items-center justify-center gap-1.5 rounded-full bg-[var(--acc)] px-4 text-[14px] font-semibold text-[var(--acc-ink)] disabled:opacity-60"
+                >
+                  {shareLinkBusy ? (
+                    <Loader2 size={15} className="animate-spin" />
+                  ) : (
+                    <Link2 size={15} />
+                  )}
+                  {shareLinkBusy ? 'Skapar länk...' : 'Skapa delningslänk'}
+                </button>
+                {shareLinkFeedback && (
+                  <span className="text-[12px] font-semibold text-[var(--muted)]">
+                    {shareLinkFeedback}
+                  </span>
+                )}
+              </div>
+            )}
           </div>
         )}
 

@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   buildInviteUrl,
+  buildSharedRecipeUrl,
   DEFAULT_NEW_HOUSEHOLD_AISLES,
   isInvitationActive,
   normalizeHouseholdSettings,
@@ -44,6 +45,19 @@ describe('householdSettings', () => {
         '/baards-recept/'
       )
     ).toBe('https://ulrikbaard-spec.github.io/baards-recept/bjud-in/tok%201');
+  });
+
+  it('builds clean shared recipe URLs for both root and subpath deployments', () => {
+    expect(
+      buildSharedRecipeUrl('share123', 'https://baards-recept.vercel.app', '/')
+    ).toBe('https://baards-recept.vercel.app/delat/share123');
+    expect(
+      buildSharedRecipeUrl(
+        'tok 2',
+        'https://ulrikbaard-spec.github.io/',
+        '/baards-recept/'
+      )
+    ).toBe('https://ulrikbaard-spec.github.io/baards-recept/delat/tok%202');
   });
 
   it('detects active vs expired vs accepted invitations', () => {

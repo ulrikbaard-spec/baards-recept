@@ -92,6 +92,27 @@ export function buildInviteUrl(
   return `${trimmedOrigin}${normalizedBase}bjud-in/${cleanToken}`;
 }
 
+export function buildSharedRecipeUrl(
+  token: string,
+  origin?: string,
+  baseUrl?: string
+): string {
+  const resolvedOrigin =
+    origin ?? (typeof window !== 'undefined' ? window.location.origin : '');
+  const rawBase =
+    baseUrl ??
+    (typeof import.meta !== 'undefined' && import.meta.env?.BASE_URL
+      ? import.meta.env.BASE_URL
+      : '/');
+  const trimmedOrigin = resolvedOrigin.replace(/\/+$/, '');
+  const normalizedBase =
+    rawBase === '/' || rawBase === ''
+      ? '/'
+      : `/${rawBase.replace(/^\/+/, '').replace(/\/+$/, '')}/`;
+  const cleanToken = encodeURIComponent(token.trim());
+  return `${trimmedOrigin}${normalizedBase}delat/${cleanToken}`;
+}
+
 export function isInvitationActive(
   inv: Pick<HouseholdInvitation, 'accepted_at' | 'expires_at'>,
   nowMs: number = Date.now()

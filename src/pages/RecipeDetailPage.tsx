@@ -1575,6 +1575,9 @@ export function RecipeDetailPage() {
               }}
               recipeUrl={recipeUrl}
               shareText={shareText}
+              recipeId={recipe.id}
+              householdId={activeHouseholdId}
+              isLiveSupabase={isLiveSupabase}
               onClose={() => setShareModalOpen(false)}
             />
           );

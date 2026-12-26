@@ -21,6 +21,7 @@ import { RecipeDetailPage } from '@/pages/RecipeDetailPage';
 import { RecipeEditPage } from '@/pages/RecipeEditPage';
 import { RecipesPage } from '@/pages/RecipesPage';
 import { ResetPasswordPage } from '@/pages/ResetPasswordPage';
+import { SharedRecipePage } from '@/pages/SharedRecipePage';
 
 function ProtectedApp({ children }: { children: React.ReactNode }) {
   const { member, loading, isLiveSupabase, mustChangePassword } = useAuth();
@@ -74,6 +75,7 @@ export function App() {
             <Routes>
               <Route path="/logga-in" element={<LoginPage />} />
               <Route path="/bjud-in/:token" element={<AcceptInvitePage />} />
+              <Route path="/delat/:token" element={<SharedRecipePage />} />
               <Route path="/aterstall-losenord" element={<ResetPasswordPage />} />
               <Route
                 path="/"
