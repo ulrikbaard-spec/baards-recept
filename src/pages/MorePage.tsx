@@ -152,7 +152,7 @@ export function MorePage() {
   const [ogEmailInput, setOgEmailInput] = useState('');
   const [ogPasswordInput, setOgPasswordInput] = useState('');
   const [ogShowPassword, setOgShowPassword] = useState(false);
-  const [ogDefaultListInput, setOgDefaultListInput] = useState('Handla');
+  const [ogDefaultListInput, setOgDefaultListInput] = useState('');
   const [ogSaving, setOgSaving] = useState(false);
   const [ogError, setOgError] = useState<string | null>(null);
   const [ogSuccess, setOgSuccess] = useState<string | null>(null);
@@ -191,7 +191,9 @@ export function MorePage() {
       .then((res) => {
         if (cancelled) return;
         setOgStatus(res);
-        setOgDefaultListInput(res.defaultListName || 'Handla');
+        setOgDefaultListInput(
+          res.configured ? res.defaultListName || '' : ''
+        );
       })
       .finally(() => {
         if (!cancelled) setOgStatusLoading(false);
@@ -1165,9 +1167,11 @@ export function MorePage() {
                     <p className="mt-1.5 text-[14px] font-medium text-[var(--ink)]">
                       Konto: {ogStatus.accountLabel ?? '–'}
                     </p>
-                    <p className="text-[13px] text-[var(--muted)]">
-                      Standardlista: {ogStatus.defaultListName}
-                    </p>
+                    {ogStatus.defaultListName && (
+                      <p className="text-[13px] text-[var(--muted)]">
+                        Standardlista: {ogStatus.defaultListName}
+                      </p>
+                    )}
                   </div>
                 </div>
 
@@ -1181,9 +1185,7 @@ export function MorePage() {
                         setOgSuccess(null);
                         setOgConfirmDisconnect(false);
                         setOgPasswordInput('');
-                        setOgDefaultListInput(
-                          ogStatus.defaultListName || 'Handla'
-                        );
+                        setOgDefaultListInput(ogStatus.defaultListName || '');
                       }}
                       className="h-9 rounded-full border border-[var(--line2)] bg-[var(--bg)] px-4 text-[13px] font-semibold text-[var(--ink)] hover:bg-[var(--surface2)]"
                     >
@@ -1214,9 +1216,10 @@ export function MorePage() {
                                   configured: false,
                                   source: 'none',
                                   accountLabel: null,
-                                  defaultListName: 'Handla',
+                                  defaultListName: '',
                                   ourgroceriesEnabled: false,
                                 });
+                                setOgDefaultListInput('');
                                 await refreshHouseholds();
                               })
                               .catch((err) =>
@@ -1353,7 +1356,7 @@ export function MorePage() {
                     type="text"
                     value={ogDefaultListInput}
                     onChange={(e) => setOgDefaultListInput(e.target.value)}
-                    placeholder="Standardlista (t.ex. Handla)"
+                    placeholder="Standardlista (valfritt, t.ex. Handla)"
                     className="h-11 w-full rounded-xl border border-[var(--line2)] bg-[var(--bg)] px-3 text-[14px] text-[var(--ink)] outline-none placeholder:text-[var(--muted)]"
                   />
                   <div className="flex flex-wrap gap-2">

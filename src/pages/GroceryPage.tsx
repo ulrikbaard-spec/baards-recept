@@ -14,6 +14,7 @@ import {
 import { HouseholdSwitcher } from '@/components/HouseholdSwitcher';
 import { FAMILY_NAME } from '@/config/family';
 import { useHouseholds } from '@/hooks/useHouseholds';
+import { DEFAULT_HOUSEHOLD_ID } from '@/lib/householdSettings';
 import { useShoppingList } from '@/hooks/useShoppingList';
 import {
   buildOurGroceriesPayloadItems,
@@ -50,18 +51,32 @@ function saveStoredClearAfterSend(val: boolean): void {
   }
 }
 
-function readStoredOgListName(): string {
+function ogListStorageKey(householdId: string | null): string {
+  return householdId
+    ? `baards_ourgroceries_list_v2_${householdId}`
+    : LOCAL_OG_LIST_KEY;
+}
+
+function readStoredOgListName(householdId: string | null): string {
   try {
-    const val = window.localStorage.getItem(LOCAL_OG_LIST_KEY);
-    return val && val.trim() ? val.trim() : DEFAULT_OURGROCERIES_LIST_NAME;
+    const val = window.localStorage.getItem(ogListStorageKey(householdId));
+    if (val && val.trim()) return val.trim();
+    if (householdId === DEFAULT_HOUSEHOLD_ID) {
+      const legacy = window.localStorage.getItem(LOCAL_OG_LIST_KEY);
+      if (legacy && legacy.trim()) return legacy.trim();
+      return DEFAULT_OURGROCERIES_LIST_NAME;
+    }
+    return '';
   } catch {
-    return DEFAULT_OURGROCERIES_LIST_NAME;
+    return householdId === DEFAULT_HOUSEHOLD_ID
+      ? DEFAULT_OURGROCERIES_LIST_NAME
+      : '';
   }
 }
 
-function saveStoredOgListName(name: string): void {
+function saveStoredOgListName(householdId: string | null, name: string): void {
   try {
-    window.localStorage.setItem(LOCAL_OG_LIST_KEY, name);
+    window.localStorage.setItem(ogListStorageKey(householdId), name);
   } catch {
     // Ignorera lagringsfel
   }
@@ -98,7 +113,7 @@ export function GroceryPage() {
   const [ogConfigured, setOgConfigured] = useState<boolean | null>(null);
   const [ogLoadingLists, setOgLoadingLists] = useState(false);
   const [selectedListName, setSelectedListName] = useState<string>(() =>
-    readStoredOgListName()
+    readStoredOgListName(activeHouseholdId)
   );
   const [ogSending, setOgSending] = useState(false);
   const [clearAfterSend, setClearAfterSend] = useState<boolean>(() =>
@@ -125,13 +140,15 @@ export function GroceryPage() {
       setOgConfigured(res.configured);
       setOgLists(res.lists);
       if (res.lists.length > 0) {
+        const stored = readStoredOgListName(activeHouseholdId);
         const preferred =
-          activeHousehold?.settings.ourgroceries_default_list ||
-          readStoredOgListName();
-        const resolved = resolveTargetOurGroceriesList(res.lists, preferred);
+          activeHousehold?.settings.ourgroceries_default_list || stored || '';
+        const resolved = preferred
+          ? resolveTargetOurGroceriesList(res.lists, preferred)
+          : res.lists[0];
         if (resolved) {
           setSelectedListName(resolved.name);
-          saveStoredOgListName(resolved.name);
+          saveStoredOgListName(activeHouseholdId, resolved.name);
         }
       }
       if (explicit && res.error) {
@@ -153,6 +170,14 @@ export function GroceryPage() {
     activeHouseholdId,
     ourGroceriesEnabled,
   ]);
+
+  useEffect(() => {
+    setSelectedListName(
+      activeHousehold?.settings.ourgroceries_default_list ||
+        readStoredOgListName(activeHouseholdId)
+    );
+    setOgLists([]);
+  }, [activeHousehold?.settings.ourgroceries_default_list, activeHouseholdId]);
 
   useEffect(() => {
     if (ourGroceriesEnabled) {
@@ -252,12 +277,12 @@ export function GroceryPage() {
           matched?.name.toLowerCase() === selectedListName.trim().toLowerCase()
             ? matched.id
             : undefined,
-        listName: selectedListName || DEFAULT_OURGROCERIES_LIST_NAME,
+        listName: selectedListName || undefined,
       });
       setOgConfigured(true);
       if (res.lists.length > 0) setOgLists(res.lists);
       setSelectedListName(res.listName);
-      saveStoredOgListName(res.listName);
+      saveStoredOgListName(activeHouseholdId, res.listName);
 
       if (clearAfterSend && sentIds.length > 0) {
         await removeShoppingItemsByIds(sentIds);
@@ -284,7 +309,7 @@ export function GroceryPage() {
 
   const handleSelectListChange = (nextName: string) => {
     setSelectedListName(nextName);
-    saveStoredOgListName(nextName);
+    saveStoredOgListName(activeHouseholdId, nextName);
   };
 
   return (
@@ -528,7 +553,7 @@ export function GroceryPage() {
                     </div>
                   ) : (
                     <span className="inline-flex h-9 items-center rounded-full border border-[var(--line2)] bg-[var(--surface)] px-3.5 text-[13px] font-semibold text-[var(--ink)]">
-                      {selectedListName}
+                      {selectedListName || 'Välj lista'}
                     </span>
                   )}
 
@@ -589,8 +614,12 @@ export function GroceryPage() {
                 >
                   <Send size={17} />
                   {ogSending
-                    ? `Skickar till ${selectedListName}...`
-                    : `Skicka till OurGroceries (${selectedListName})`}
+                    ? selectedListName
+                      ? `Skickar till ${selectedListName}...`
+                      : 'Skickar till OurGroceries...'
+                    : selectedListName
+                      ? `Skicka till OurGroceries (${selectedListName})`
+                      : 'Skicka till OurGroceries'}
                 </button>
               )}
 

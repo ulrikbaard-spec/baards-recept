@@ -1,7 +1,4 @@
-import {
-  DEFAULT_OURGROCERIES_LIST_NAME,
-  type OurGroceriesList,
-} from '@/lib/ourGroceries';
+import { type OurGroceriesList } from '@/lib/ourGroceries';
 import { isSupabaseConfigured, supabase } from '@/services/supabase';
 
 export interface OurGroceriesSendItemInput {
@@ -68,7 +65,7 @@ export async function fetchOurGroceriesStatus(
       configured: false,
       source: 'none',
       accountLabel: null,
-      defaultListName: DEFAULT_OURGROCERIES_LIST_NAME,
+      defaultListName: '',
       ourgroceriesEnabled: false,
     };
   }
@@ -84,7 +81,7 @@ export async function fetchOurGroceriesStatus(
       configured: false,
       source: 'none',
       accountLabel: null,
-      defaultListName: DEFAULT_OURGROCERIES_LIST_NAME,
+      defaultListName: '',
       ourgroceriesEnabled: false,
     };
   }
@@ -93,7 +90,7 @@ export async function fetchOurGroceriesStatus(
     configured: Boolean(data.configured),
     source: data.source ?? 'none',
     accountLabel: data.accountLabel ?? null,
-    defaultListName: data.defaultListName || DEFAULT_OURGROCERIES_LIST_NAME,
+    defaultListName: data.defaultListName || '',
     ourgroceriesEnabled: Boolean(data.ourgroceriesEnabled),
   };
 }
@@ -141,7 +138,7 @@ export async function saveOurGroceriesCredentials(params: {
   return {
     ok: true,
     accountLabel: data.accountLabel ?? '',
-    defaultListName: data.defaultListName || DEFAULT_OURGROCERIES_LIST_NAME,
+    defaultListName: data.defaultListName || '',
     lists: Array.isArray(data.lists) ? data.lists : [],
   };
 }
@@ -235,7 +232,7 @@ export async function sendToOurGroceries(params: {
         householdId: params.householdId ?? undefined,
         items: params.items,
         listId: params.listId,
-        listName: params.listName?.trim() || DEFAULT_OURGROCERIES_LIST_NAME,
+        listName: params.listName?.trim() || undefined,
       },
     }
   );

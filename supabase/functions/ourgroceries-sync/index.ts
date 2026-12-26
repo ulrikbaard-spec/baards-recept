@@ -385,7 +385,9 @@ Deno.serve(async (req) => {
       typeof hhSettings.ourgroceries_default_list === 'string' &&
       hhSettings.ourgroceries_default_list.trim()
         ? hhSettings.ourgroceries_default_list.trim()
-        : DEFAULT_LIST_NAME;
+        : householdId === DEFAULT_HOUSEHOLD_ID
+          ? DEFAULT_LIST_NAME
+          : '';
 
     if (action === 'status') {
       const { data: intRow } = await adminClient
@@ -460,11 +462,14 @@ Deno.serve(async (req) => {
         .map((l) => ({ id: l.id, name: l.name }));
 
       const requestedDefault = (body.defaultListName ?? '').trim();
-      const handlaMatch = lists.find(
-        (l) => l.name.trim().toLowerCase() === DEFAULT_LIST_NAME.toLowerCase()
-      );
+      const handlaMatch =
+        householdId === DEFAULT_HOUSEHOLD_ID
+          ? lists.find(
+              (l) => l.name.trim().toLowerCase() === DEFAULT_LIST_NAME.toLowerCase()
+            )
+          : undefined;
       const resolvedDefaultList =
-        requestedDefault || handlaMatch?.name || lists[0]?.name || DEFAULT_LIST_NAME;
+        requestedDefault || handlaMatch?.name || lists[0]?.name || '';
 
       const encrypted = await encryptJson({ email, password });
       const accountLabel = maskEmail(email);
@@ -478,7 +483,7 @@ Deno.serve(async (req) => {
             provider: 'ourgroceries',
             account_label: accountLabel,
             encrypted_credentials: encrypted,
-            default_list_name: resolvedDefaultList,
+            default_list_name: resolvedDefaultList || null,
             updated_by: user.id,
             updated_at: now,
           },
@@ -492,11 +497,15 @@ Deno.serve(async (req) => {
         );
       }
 
-      const nextSettings = {
+      const nextSettings: Record<string, unknown> = {
         ...hhSettings,
         ourgroceries_enabled: true,
-        ourgroceries_default_list: resolvedDefaultList,
       };
+      if (resolvedDefaultList) {
+        nextSettings.ourgroceries_default_list = resolvedDefaultList;
+      } else {
+        delete nextSettings.ourgroceries_default_list;
+      }
       await adminClient
         .from('households')
         .update({ settings: nextSettings, updated_at: now })
@@ -629,7 +638,9 @@ Deno.serve(async (req) => {
 
       const target =
         (requestedId ? lists.find((l) => l.id === requestedId) : undefined) ??
-        lists.find((l) => l.name.trim().toLowerCase() === requestedName);
+        (requestedName
+          ? lists.find((l) => l.name.trim().toLowerCase() === requestedName)
+          : lists[0]);
 
       if (!target) {
         const available = lists.map((l) => l.name).join(', ') || 'inga listor hittades';
