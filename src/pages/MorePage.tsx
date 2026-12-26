@@ -7,11 +7,14 @@ import {
   Check,
   Copy,
   Download,
+  Eye,
+  EyeOff,
   KeyRound,
   LogOut,
   Pencil,
   Plus,
   ShieldCheck,
+  ShoppingCart,
   Smartphone,
   Trash2,
   Upload,
@@ -40,6 +43,12 @@ import {
 } from '@/lib/householdSettings';
 import { DEFAULT_PANTRY_STAPLES } from '@/lib/pantry';
 import { fetchMonthlyAiUsage, type MonthlyAiUsage } from '@/services/aiUsage';
+import {
+  disconnectOurGroceries,
+  fetchOurGroceriesStatus,
+  saveOurGroceriesCredentials,
+  type OurGroceriesConnectionStatus,
+} from '@/services/ourGroceries';
 import type { HouseholdRole } from '@/types/household';
 import { SHOPPING_AISLES } from '@/types/shopping';
 
@@ -97,6 +106,7 @@ export function MorePage() {
     revokeInvitation,
     removeMember,
     leaveActiveHousehold,
+    refreshHouseholds,
   } = useHouseholds();
   const { units, theme, setUnits, setTheme } = usePreferences();
   const { recipes, metaMap, addRecipe } = useRecipes();
@@ -133,6 +143,21 @@ export function MorePage() {
   const [newAisleText, setNewAisleText] = useState('');
   const [aislesOpen, setAislesOpen] = useState(false);
 
+  // OurGroceries-koppling per kokbok
+  const [ogStatus, setOgStatus] = useState<OurGroceriesConnectionStatus | null>(
+    null
+  );
+  const [ogStatusLoading, setOgStatusLoading] = useState(false);
+  const [ogEditOpen, setOgEditOpen] = useState(false);
+  const [ogEmailInput, setOgEmailInput] = useState('');
+  const [ogPasswordInput, setOgPasswordInput] = useState('');
+  const [ogShowPassword, setOgShowPassword] = useState(false);
+  const [ogDefaultListInput, setOgDefaultListInput] = useState('Handla');
+  const [ogSaving, setOgSaving] = useState(false);
+  const [ogError, setOgError] = useState<string | null>(null);
+  const [ogSuccess, setOgSuccess] = useState<string | null>(null);
+  const [ogConfirmDisconnect, setOgConfirmDisconnect] = useState(false);
+
   // Lösenordsbyte
   const [changePwOpen, setChangePwOpen] = useState(false);
   const [newPassword, setNewPassword] = useState('');
@@ -149,6 +174,32 @@ export function MorePage() {
   useEffect(() => {
     void fetchMonthlyAiUsage(activeHouseholdId).then(setAiUsage);
   }, [activeHouseholdId]);
+
+  useEffect(() => {
+    if (!isLiveSupabase || !activeHouseholdId) {
+      setOgStatus(null);
+      return;
+    }
+    let cancelled = false;
+    setOgStatusLoading(true);
+    setOgEditOpen(false);
+    setOgPasswordInput('');
+    setOgError(null);
+    setOgSuccess(null);
+    setOgConfirmDisconnect(false);
+    void fetchOurGroceriesStatus(activeHouseholdId)
+      .then((res) => {
+        if (cancelled) return;
+        setOgStatus(res);
+        setOgDefaultListInput(res.defaultListName || 'Handla');
+      })
+      .finally(() => {
+        if (!cancelled) setOgStatusLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [activeHouseholdId, isLiveSupabase]);
 
   useEffect(() => {
     setRenaming(false);
@@ -1084,6 +1135,269 @@ export function MorePage() {
           </div>
         )}
       </section>
+
+      {isLiveSupabase && activeHousehold && (
+        <section className="mt-6">
+          <div className="mb-2 flex items-center gap-2 text-[14px] font-bold text-[var(--ink)]">
+            <ShoppingCart size={16} className="text-[var(--muted)]" />
+            <span>OurGroceries</span>
+          </div>
+          <div className="linne-shadow rounded-[22px] bg-[var(--surface)] p-4">
+            {ogStatusLoading ? (
+              <p className="text-[13px] text-[var(--muted)]">
+                Kontrollerar koppling...
+              </p>
+            ) : ogStatus?.configured && ogStatus.ourgroceriesEnabled ? (
+              <div className="space-y-3">
+                <div className="flex items-start justify-between gap-2">
+                  <div className="min-w-0">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="inline-flex items-center gap-1 rounded-full bg-[var(--herb-soft)] px-2.5 py-0.5 text-[12px] font-bold text-[var(--herb-text)]">
+                        <Check size={12} strokeWidth={2.8} />
+                        Kopplad
+                      </span>
+                      {ogStatus.source === 'env' && (
+                        <span className="text-[11px] font-medium text-[var(--muted)]">
+                          (servernyckel)
+                        </span>
+                      )}
+                    </div>
+                    <p className="mt-1.5 text-[14px] font-medium text-[var(--ink)]">
+                      Konto: {ogStatus.accountLabel ?? '–'}
+                    </p>
+                    <p className="text-[13px] text-[var(--muted)]">
+                      Standardlista: {ogStatus.defaultListName}
+                    </p>
+                  </div>
+                </div>
+
+                {isOwner && !ogEditOpen && (
+                  <div className="flex flex-wrap items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setOgEditOpen(true);
+                        setOgError(null);
+                        setOgSuccess(null);
+                        setOgConfirmDisconnect(false);
+                        setOgPasswordInput('');
+                        setOgDefaultListInput(
+                          ogStatus.defaultListName || 'Handla'
+                        );
+                      }}
+                      className="h-9 rounded-full border border-[var(--line2)] bg-[var(--bg)] px-4 text-[13px] font-semibold text-[var(--ink)] hover:bg-[var(--surface2)]"
+                    >
+                      Ändra inloggning
+                    </button>
+
+                    {!ogConfirmDisconnect ? (
+                      <button
+                        type="button"
+                        onClick={() => setOgConfirmDisconnect(true)}
+                        className="h-9 rounded-full border border-[var(--line)] px-4 text-[13px] font-semibold text-[var(--danger)] hover:bg-[var(--surface2)]"
+                      >
+                        Koppla bort
+                      </button>
+                    ) : (
+                      <div className="flex items-center gap-1.5">
+                        <button
+                          type="button"
+                          disabled={ogSaving}
+                          onClick={() => {
+                            setOgSaving(true);
+                            setOgError(null);
+                            void disconnectOurGroceries(activeHouseholdId)
+                              .then(async () => {
+                                setOgConfirmDisconnect(false);
+                                setOgSuccess('OurGroceries kopplades bort.');
+                                setOgStatus({
+                                  configured: false,
+                                  source: 'none',
+                                  accountLabel: null,
+                                  defaultListName: 'Handla',
+                                  ourgroceriesEnabled: false,
+                                });
+                                await refreshHouseholds();
+                              })
+                              .catch((err) =>
+                                setOgError(
+                                  err instanceof Error
+                                    ? err.message
+                                    : 'Kunde inte koppla bort OurGroceries.'
+                                )
+                              )
+                              .finally(() => setOgSaving(false));
+                          }}
+                          className="h-9 rounded-full bg-[var(--danger)] px-3.5 text-[12px] font-semibold text-white disabled:opacity-50"
+                        >
+                          Ja, koppla bort
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setOgConfirmDisconnect(false)}
+                          className="h-9 rounded-full border border-[var(--line2)] px-3 text-[12px] font-semibold text-[var(--ink)]"
+                        >
+                          Avbryt
+                        </button>
+                      </div>
+                    )}
+                  </div>
+                )}
+
+                {!isOwner && (
+                  <p className="text-[12px] text-[var(--muted)]">
+                    Ägaren av kokboken kan koppla eller ändra OurGroceries.
+                  </p>
+                )}
+              </div>
+            ) : !isOwner ? (
+              <p className="text-[13px] leading-relaxed text-[var(--muted)]">
+                OurGroceries är inte kopplat för {activeHousehold.name}. Ägaren
+                av kokboken kan koppla eller ändra OurGroceries.
+              </p>
+            ) : null}
+
+            {isOwner &&
+              (ogEditOpen ||
+                (!ogStatusLoading &&
+                  !(ogStatus?.configured && ogStatus.ourgroceriesEnabled))) && (
+                <form
+                  onSubmit={(e) => {
+                    e.preventDefault();
+                    setOgError(null);
+                    setOgSuccess(null);
+                    if (!ogEmailInput.trim() || !ogEmailInput.includes('@')) {
+                      setOgError('Ange en giltig e-postadress.');
+                      return;
+                    }
+                    if (!ogPasswordInput) {
+                      setOgError('Ange lösenordet till OurGroceries.');
+                      return;
+                    }
+                    setOgSaving(true);
+                    void saveOurGroceriesCredentials({
+                      householdId: activeHouseholdId,
+                      email: ogEmailInput.trim(),
+                      password: ogPasswordInput,
+                      defaultListName: ogDefaultListInput.trim() || undefined,
+                    })
+                      .then(async (res) => {
+                        setOgPasswordInput('');
+                        setOgEditOpen(false);
+                        setOgStatus({
+                          configured: true,
+                          source: 'household',
+                          accountLabel: res.accountLabel,
+                          defaultListName: res.defaultListName,
+                          ourgroceriesEnabled: true,
+                        });
+                        setOgDefaultListInput(res.defaultListName);
+                        setOgSuccess(
+                          `Kopplad! Hittade ${res.lists.length} ${res.lists.length === 1 ? 'lista' : 'listor'} i OurGroceries.`
+                        );
+                        await refreshHouseholds();
+                      })
+                      .catch((err) =>
+                        setOgError(
+                          err instanceof Error
+                            ? err.message
+                            : 'Kunde inte koppla OurGroceries.'
+                        )
+                      )
+                      .finally(() => setOgSaving(false));
+                  }}
+                  className={`${
+                    ogStatus?.configured && ogStatus.ourgroceriesEnabled
+                      ? 'mt-3 border-t border-[var(--line)] pt-3'
+                      : ''
+                  } space-y-2.5`}
+                >
+                  <p className="text-[13px] leading-relaxed text-[var(--muted)]">
+                    Koppla {activeHousehold.name}s OurGroceries-konto för att
+                    skicka inköpslistan direkt. Lösenordet krypteras på servern
+                    och visas aldrig i klartext igen.
+                  </p>
+                  <input
+                    type="email"
+                    autoComplete="off"
+                    value={ogEmailInput}
+                    onChange={(e) => setOgEmailInput(e.target.value)}
+                    placeholder="E-postadress till OurGroceries"
+                    className="h-11 w-full rounded-xl border border-[var(--line2)] bg-[var(--bg)] px-3 text-[14px] text-[var(--ink)] outline-none placeholder:text-[var(--muted)]"
+                  />
+                  <div className="relative">
+                    <input
+                      type={ogShowPassword ? 'text' : 'password'}
+                      autoComplete="off"
+                      value={ogPasswordInput}
+                      onChange={(e) => setOgPasswordInput(e.target.value)}
+                      placeholder="Lösenord till OurGroceries"
+                      className="h-11 w-full rounded-xl border border-[var(--line2)] bg-[var(--bg)] pr-11 pl-3 text-[14px] text-[var(--ink)] outline-none placeholder:text-[var(--muted)]"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setOgShowPassword((prev) => !prev)}
+                      aria-label={
+                        ogShowPassword ? 'Dölj lösenord' : 'Visa lösenord'
+                      }
+                      className="absolute top-1/2 right-1.5 flex h-8 w-8 -translate-y-1/2 items-center justify-center rounded-lg text-[var(--muted)] hover:bg-[var(--surface2)]"
+                    >
+                      {ogShowPassword ? (
+                        <EyeOff size={16} />
+                      ) : (
+                        <Eye size={16} />
+                      )}
+                    </button>
+                  </div>
+                  <input
+                    type="text"
+                    value={ogDefaultListInput}
+                    onChange={(e) => setOgDefaultListInput(e.target.value)}
+                    placeholder="Standardlista (t.ex. Handla)"
+                    className="h-11 w-full rounded-xl border border-[var(--line2)] bg-[var(--bg)] px-3 text-[14px] text-[var(--ink)] outline-none placeholder:text-[var(--muted)]"
+                  />
+                  <div className="flex flex-wrap gap-2">
+                    <button
+                      type="submit"
+                      disabled={ogSaving}
+                      className="h-10 rounded-full bg-[var(--acc)] px-5 text-[14px] font-semibold text-[var(--acc-ink)] disabled:opacity-60"
+                    >
+                      {ogSaving ? 'Testar & sparar...' : 'Testa & spara'}
+                    </button>
+                    {ogEditOpen && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setOgEditOpen(false);
+                          setOgPasswordInput('');
+                          setOgError(null);
+                        }}
+                        className="h-10 rounded-full border border-[var(--line2)] px-4 text-[14px] font-semibold text-[var(--ink)]"
+                      >
+                        Avbryt
+                      </button>
+                    )}
+                  </div>
+                </form>
+              )}
+
+            {ogError && (
+              <div
+                role="alert"
+                className="mt-3 rounded-2xl bg-[var(--warn-soft)] px-3.5 py-2.5 text-[13px] font-medium text-[var(--warn-text)]"
+              >
+                {ogError}
+              </div>
+            )}
+
+            {ogSuccess && (
+              <div className="mt-3 rounded-2xl bg-[var(--herb-soft)] px-3.5 py-2.5 text-[13px] font-semibold text-[var(--herb-text)]">
+                {ogSuccess}
+              </div>
+            )}
+          </div>
+        </section>
+      )}
 
       <section className="mt-6">
         <div className="mb-2 text-[14px] font-bold text-[var(--ink)]">

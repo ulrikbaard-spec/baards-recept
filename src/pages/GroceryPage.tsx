@@ -73,6 +73,7 @@ export function GroceryPage() {
     activeHouseholdId,
     activeAisles,
     ourGroceriesEnabled,
+    isOwner,
     getMemberByEmail,
   } = useHouseholds();
   const {
@@ -617,9 +618,13 @@ export function GroceryPage() {
 
               {ogConfigured === false && !ogError && (
                 <p className="mt-2.5 text-[12px] leading-relaxed text-[var(--muted)]">
-                  För direktskick: lägg till <code>OURGROCERIES_EMAIL</code> och{' '}
-                  <code>OURGROCERIES_PASSWORD</code> under Edge Function Secrets i
-                  Supabase.
+                  OurGroceries är inte kopplat än.{' '}
+                  <Link
+                    to="/mer"
+                    className="font-semibold text-[var(--acc-text)] underline underline-offset-2"
+                  >
+                    Koppla ditt konto under Mer →
+                  </Link>
                 </p>
               )}
             </>
@@ -654,6 +659,18 @@ export function GroceryPage() {
               Rensa
             </button>
           </div>
+
+          {!ourGroceriesEnabled && isSupabaseConfigured && isOwner && (
+            <p className="mt-3 text-center text-[12px] text-[var(--muted)]">
+              Skicka direkt till OurGroceries?{' '}
+              <Link
+                to="/mer"
+                className="font-semibold text-[var(--acc-text)] underline underline-offset-2"
+              >
+                Koppla konto under Mer →
+              </Link>
+            </p>
+          )}
         </div>
       )}
     </div>

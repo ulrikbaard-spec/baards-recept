@@ -52,6 +52,115 @@ async function extractEdgeErrorPayload(error: unknown): Promise<{
   };
 }
 
+export interface OurGroceriesConnectionStatus {
+  configured: boolean;
+  source: 'household' | 'env' | 'none';
+  accountLabel: string | null;
+  defaultListName: string;
+  ourgroceriesEnabled: boolean;
+}
+
+export async function fetchOurGroceriesStatus(
+  householdId?: string | null
+): Promise<OurGroceriesConnectionStatus> {
+  if (!isSupabaseConfigured || !supabase) {
+    return {
+      configured: false,
+      source: 'none',
+      accountLabel: null,
+      defaultListName: DEFAULT_OURGROCERIES_LIST_NAME,
+      ourgroceriesEnabled: false,
+    };
+  }
+
+  const { data, error } = await supabase.functions.invoke<
+    Partial<OurGroceriesConnectionStatus> & { error?: string }
+  >('ourgroceries-sync', {
+    body: { action: 'status', householdId: householdId ?? undefined },
+  });
+
+  if (error || !data) {
+    return {
+      configured: false,
+      source: 'none',
+      accountLabel: null,
+      defaultListName: DEFAULT_OURGROCERIES_LIST_NAME,
+      ourgroceriesEnabled: false,
+    };
+  }
+
+  return {
+    configured: Boolean(data.configured),
+    source: data.source ?? 'none',
+    accountLabel: data.accountLabel ?? null,
+    defaultListName: data.defaultListName || DEFAULT_OURGROCERIES_LIST_NAME,
+    ourgroceriesEnabled: Boolean(data.ourgroceriesEnabled),
+  };
+}
+
+export async function saveOurGroceriesCredentials(params: {
+  householdId?: string | null;
+  email: string;
+  password: string;
+  defaultListName?: string;
+}): Promise<{
+  ok: true;
+  accountLabel: string;
+  defaultListName: string;
+  lists: OurGroceriesList[];
+}> {
+  if (!isSupabaseConfigured || !supabase) {
+    throw new Error('Supabase krävs för att koppla OurGroceries.');
+  }
+
+  const { data, error } = await supabase.functions.invoke<{
+    ok?: boolean;
+    accountLabel?: string;
+    defaultListName?: string;
+    lists?: OurGroceriesList[];
+    error?: string;
+  }>('ourgroceries-sync', {
+    body: {
+      action: 'save_credentials',
+      householdId: params.householdId ?? undefined,
+      email: params.email.trim(),
+      password: params.password,
+      defaultListName: params.defaultListName?.trim() || undefined,
+    },
+  });
+
+  if (error) {
+    const parsed = await extractEdgeErrorPayload(error);
+    throw new Error(parsed.message);
+  }
+
+  if (!data?.ok) {
+    throw new Error(data?.error || 'Kunde inte spara OurGroceries-inloggningen.');
+  }
+
+  return {
+    ok: true,
+    accountLabel: data.accountLabel ?? '',
+    defaultListName: data.defaultListName || DEFAULT_OURGROCERIES_LIST_NAME,
+    lists: Array.isArray(data.lists) ? data.lists : [],
+  };
+}
+
+export async function disconnectOurGroceries(
+  householdId?: string | null
+): Promise<void> {
+  if (!isSupabaseConfigured || !supabase) return;
+
+  const { error } = await supabase.functions.invoke('ourgroceries-sync', {
+    body: { action: 'disconnect', householdId: householdId ?? undefined },
+  });
+
+  if (error) {
+    const parsed = await extractEdgeErrorPayload(error);
+    throw new Error(parsed.message);
+  }
+}
+
 export async function fetchOurGroceriesLists(
   householdId?: string | null
 ): Promise<{

@@ -3,6 +3,7 @@ import {
   buildOurGroceriesItemLines,
   buildOurGroceriesPayloadItems,
   DEFAULT_OURGROCERIES_LIST_NAME,
+  maskEmailForDisplay,
   resolveTargetOurGroceriesList,
 } from '@/lib/ourGroceries';
 import type { ShoppingItem } from '@/types/shopping';
@@ -95,5 +96,11 @@ describe('buildOurGroceriesItemLines & payload items', () => {
       '2 st gul lök',
       '3 dl vispgrädde',
     ]);
+  });
+
+  it('masks email addresses safely for UI display', () => {
+    expect(maskEmailForDisplay('ulrik@baard.se')).toBe('ul***@baard.se');
+    expect(maskEmailForDisplay(' AB@Example.se ')).toBe('a***@example.se');
+    expect(maskEmailForDisplay('invalid')).toBe('***');
   });
 });

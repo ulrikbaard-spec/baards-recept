@@ -61,3 +61,15 @@ export function buildOurGroceriesPayloadItems(
 export function buildOurGroceriesItemLines(items: ShoppingItem[]): string[] {
   return buildOurGroceriesPayloadItems(items).map((entry) => entry.value);
 }
+
+export function maskEmailForDisplay(email: string): string {
+  const clean = email.trim().toLowerCase();
+  const atIdx = clean.indexOf('@');
+  if (atIdx <= 0) return '***';
+  const local = clean.slice(0, atIdx);
+  const domain = clean.slice(atIdx + 1);
+  if (local.length <= 2) {
+    return `${local.slice(0, 1)}***@${domain}`;
+  }
+  return `${local.slice(0, 2)}***@${domain}`;
+}
