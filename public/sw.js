@@ -1,4 +1,4 @@
-const CACHE_NAME = 'baards-recept-v21';
+const CACHE_NAME = 'baards-recept-v22';
 
 self.addEventListener('install', (event) => {
   event.waitUntil(self.skipWaiting());

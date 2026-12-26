@@ -8,16 +8,19 @@ import {
   CheckCircle2,
   Copy,
   KeyRound,
+  Mail,
   Plus,
   RefreshCw,
   Search,
   Settings2,
+  Share2,
   ShieldCheck,
   Trash2,
   UserPlus,
   Users,
   X,
 } from 'lucide-react';
+import { WelcomeShareCard } from '@/components/WelcomeShareCard';
 import { useAuth } from '@/hooks/useAuth';
 import { useHouseholds } from '@/hooks/useHouseholds';
 import {
@@ -31,6 +34,12 @@ import {
   buildInviteUrl,
   DEFAULT_HOUSEHOLD_ID,
 } from '@/lib/householdSettings';
+import {
+  buildInviteWelcomeMessage,
+  buildNewUserWelcomeMessage,
+  copyTextToClipboard,
+  shareWelcomeMessage,
+} from '@/lib/welcomeShare';
 import {
   adminAddMember,
   adminCreateHousehold,
@@ -69,6 +78,13 @@ export function AdminPage() {
   const [nuHouseholdId, setNuHouseholdId] = useState('');
   const [nuRole, setNuRole] = useState<HouseholdRole>('member');
   const [nuMustChange, setNuMustChange] = useState(true);
+  const [createdUserWelcome, setCreatedUserWelcome] = useState<{
+    displayName: string;
+    email: string;
+    password: string;
+    householdName: string | null;
+    mustChangePassword: boolean;
+  } | null>(null);
 
   // Per-användare state
   const [pwTargetId, setPwTargetId] = useState<string | null>(null);
@@ -96,8 +112,16 @@ export function AdminPage() {
   const [inviteHhId, setInviteHhId] = useState<string | null>(null);
   const [inviteEmail, setInviteEmail] = useState('');
   const [inviteRole, setInviteRole] = useState<HouseholdRole>('member');
-  const [latestInviteUrlByHh, setLatestInviteUrlByHh] = useState<
-    Record<string, string>
+  const [latestInviteByHh, setLatestInviteByHh] = useState<
+    Record<
+      string,
+      {
+        url: string;
+        email: string | null;
+        role: HouseholdRole;
+        householdName: string;
+      }
+    >
   >({});
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
   const [confirmDeleteHhId, setConfirmDeleteHhId] = useState<string | null>(
@@ -145,12 +169,26 @@ export function AdminPage() {
   );
 
   const copyText = async (key: string, text: string) => {
-    try {
-      await navigator.clipboard.writeText(text);
+    const ok = await copyTextToClipboard(text);
+    if (ok) {
       setCopiedKey(key);
       setTimeout(() => setCopiedKey(null), 2200);
-    } catch {
-      // Låt textfältet vara kvar så användaren kan kopiera manuellt
+    }
+  };
+
+  const handleShareInvite = async (
+    key: string,
+    msg: { subject: string; body: string },
+    url: string
+  ) => {
+    const res = await shareWelcomeMessage({
+      title: msg.subject,
+      text: msg.body,
+      url,
+    });
+    if (res === 'shared' || res === 'copied') {
+      setCopiedKey(key);
+      setTimeout(() => setCopiedKey(null), 2200);
     }
   };
 
@@ -374,19 +412,52 @@ export function AdminPage() {
         </div>
       ) : tab === 'users' ? (
         <div className="mt-3.5 space-y-3">
+          {createdUserWelcome && (
+            <WelcomeShareCard
+              title="Användare skapad – dela inloggning"
+              subtitle={createdUserWelcome.email}
+              message={buildNewUserWelcomeMessage({
+                displayName: createdUserWelcome.displayName,
+                email: createdUserWelcome.email,
+                password: createdUserWelcome.password,
+                householdName: createdUserWelcome.householdName,
+                mustChangePassword: createdUserWelcome.mustChangePassword,
+              })}
+              onDismiss={() => setCreatedUserWelcome(null)}
+            />
+          )}
+
           {newUserOpen && (
             <form
               onSubmit={(e) => {
                 e.preventDefault();
+                const capturedName = nuName.trim();
+                const capturedEmail = nuEmail.trim();
+                const capturedPassword = nuPassword;
+                const capturedHouseholdId = nuHouseholdId || null;
+                const capturedRole = nuRole;
+                const capturedMustChange = nuMustChange;
+                const capturedHouseholdName = capturedHouseholdId
+                  ? (overview?.households.find(
+                      (h) => h.id === capturedHouseholdId
+                    )?.name ?? null)
+                  : null;
                 void runAction(
                   async () => {
                     await adminCreateUser({
-                      displayName: nuName.trim(),
-                      email: nuEmail.trim(),
-                      password: nuPassword,
-                      mustChangePassword: nuMustChange,
-                      householdId: nuHouseholdId || null,
-                      role: nuRole,
+                      displayName: capturedName,
+                      email: capturedEmail,
+                      password: capturedPassword,
+                      mustChangePassword: capturedMustChange,
+                      householdId: capturedHouseholdId,
+                      role: capturedRole,
+                    });
+                    setCreatedUserWelcome({
+                      displayName: capturedName,
+                      email: capturedEmail,
+                      password: capturedPassword,
+                      householdName: capturedHouseholdName,
+                      mustChangePassword: capturedMustChange,
                     });
                     setNuName('');
                     setNuEmail('');
@@ -870,7 +941,7 @@ export function AdminPage() {
               h.aiMonthlyLimit
             );
             const isDefaultBaard = h.id === DEFAULT_HOUSEHOLD_ID;
-            const latestUrl = latestInviteUrlByHh[h.id];
+            const latestInvite = latestInviteByHh[h.id];
 
             return (
               <div
@@ -1045,16 +1116,23 @@ export function AdminPage() {
                     <form
                       onSubmit={(e) => {
                         e.preventDefault();
+                        const capturedEmail = inviteEmail.trim() || null;
+                        const capturedRole = inviteRole;
                         void runAction(async () => {
                           const res = await adminCreateInvite({
                             householdId: h.id,
-                            email: inviteEmail.trim() || null,
-                            role: inviteRole,
+                            email: capturedEmail,
+                            role: capturedRole,
                           });
                           const url = buildInviteUrl(res.invitation.token);
-                          setLatestInviteUrlByHh((prev) => ({
+                          setLatestInviteByHh((prev) => ({
                             ...prev,
-                            [h.id]: url,
+                            [h.id]: {
+                              url,
+                              email: capturedEmail,
+                              role: capturedRole,
+                              householdName: h.name,
+                            },
                           }));
                           setInviteEmail('');
                         }, 'Inbjudningslänk skapad!');
@@ -1088,56 +1166,92 @@ export function AdminPage() {
                       </button>
                     </form>
 
-                    {latestUrl && (
-                      <div className="flex gap-1.5">
-                        <input
-                          type="text"
-                          readOnly
-                          value={latestUrl}
-                          onFocus={(e) => e.currentTarget.select()}
-                          className="h-8 min-w-0 flex-1 rounded-lg border border-[var(--line2)] bg-[var(--surface)] px-2 text-[11px] outline-none"
-                        />
-                        <button
-                          type="button"
-                          onClick={() => void copyText(`latest-${h.id}`, latestUrl)}
-                          className="inline-flex h-8 shrink-0 items-center gap-1 rounded-lg bg-[var(--ink)] px-2.5 text-[11px] font-semibold text-[var(--bg)]"
-                        >
-                          {copiedKey === `latest-${h.id}` ? (
-                            <Check size={12} />
-                          ) : (
-                            <Copy size={12} />
-                          )}
-                          {copiedKey === `latest-${h.id}`
-                            ? 'Kopierad'
-                            : 'Kopiera'}
-                        </button>
-                      </div>
+                    {latestInvite && (
+                      <WelcomeShareCard
+                        title="Inbjudningslänk redo att delas"
+                        subtitle={latestInvite.email ?? 'Öppen länk'}
+                        copyLinkUrl={latestInvite.url}
+                        shareUrl={latestInvite.url}
+                        message={buildInviteWelcomeMessage({
+                          householdName: latestInvite.householdName,
+                          inviteUrl: latestInvite.url,
+                          email: latestInvite.email,
+                          role: latestInvite.role,
+                        })}
+                        onDismiss={() =>
+                          setLatestInviteByHh((prev) => {
+                            const next = { ...prev };
+                            delete next[h.id];
+                            return next;
+                          })
+                        }
+                      />
                     )}
 
                     {h.activeInvitations.length > 0 && (
                       <div className="space-y-1">
                         {h.activeInvitations.map((inv) => {
                           const url = buildInviteUrl(inv.token);
+                          const msg = buildInviteWelcomeMessage({
+                            householdName: h.name,
+                            inviteUrl: url,
+                            email: inv.email,
+                            role: inv.role,
+                          });
                           return (
                             <div
                               key={inv.id}
-                              className="flex items-center justify-between gap-2 rounded-lg bg-[var(--surface)] px-2.5 py-1.5 text-[12px]"
+                              className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-[var(--surface)] px-2.5 py-1.5 text-[12px]"
                             >
-                              <span className="truncate text-[var(--ink)]">
-                                {inv.email ?? 'Öppen länk'} ({inv.role === 'owner' ? 'ägare' : 'medlem'})
+                              <span className="min-w-0 truncate text-[var(--ink)]">
+                                {inv.email ?? 'Öppen länk'} (
+                                {inv.role === 'owner' ? 'ägare' : 'medlem'})
                               </span>
-                              <button
-                                type="button"
-                                onClick={() => void copyText(inv.id, url)}
-                                className="inline-flex shrink-0 items-center gap-1 font-semibold text-[var(--acc-text)]"
-                              >
-                                {copiedKey === inv.id ? (
-                                  <Check size={12} />
-                                ) : (
-                                  <Copy size={12} />
-                                )}
-                                {copiedKey === inv.id ? 'Kopierad' : 'Kopiera'}
-                              </button>
+                              <div className="flex shrink-0 items-center gap-2">
+                                <a
+                                  href={msg.mailtoUrl}
+                                  aria-label="Skicka med mejl"
+                                  className="inline-flex items-center gap-1 font-semibold text-[var(--acc-text)]"
+                                >
+                                  <Mail size={12} />
+                                  Mejl
+                                </a>
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    void handleShareInvite(
+                                      `share-${inv.id}`,
+                                      msg,
+                                      url
+                                    )
+                                  }
+                                  aria-label="Dela inbjudan"
+                                  className="inline-flex items-center gap-1 font-semibold text-[var(--ink)]"
+                                >
+                                  {copiedKey === `share-${inv.id}` ? (
+                                    <Check size={12} />
+                                  ) : (
+                                    <Share2 size={12} />
+                                  )}
+                                  {copiedKey === `share-${inv.id}`
+                                    ? 'Delad'
+                                    : 'Dela'}
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => void copyText(inv.id, url)}
+                                  className="inline-flex items-center gap-1 font-semibold text-[var(--muted)] hover:text-[var(--ink)]"
+                                >
+                                  {copiedKey === inv.id ? (
+                                    <Check size={12} />
+                                  ) : (
+                                    <Copy size={12} />
+                                  )}
+                                  {copiedKey === inv.id
+                                    ? 'Kopierad'
+                                    : 'Kopiera'}
+                                </button>
+                              </div>
                             </div>
                           );
                         })}

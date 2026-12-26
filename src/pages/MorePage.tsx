@@ -11,8 +11,10 @@ import {
   EyeOff,
   KeyRound,
   LogOut,
+  Mail,
   Pencil,
   Plus,
+  Share2,
   ShieldCheck,
   ShoppingCart,
   Smartphone,
@@ -22,6 +24,7 @@ import {
   Users,
   X,
 } from 'lucide-react';
+import { WelcomeShareCard } from '@/components/WelcomeShareCard';
 import { useAuth } from '@/hooks/useAuth';
 import { useHouseholds } from '@/hooks/useHouseholds';
 import {
@@ -41,6 +44,11 @@ import {
   buildInviteUrl,
   DEFAULT_NEW_HOUSEHOLD_AISLES,
 } from '@/lib/householdSettings';
+import {
+  buildInviteWelcomeMessage,
+  copyTextToClipboard,
+  shareWelcomeMessage,
+} from '@/lib/welcomeShare';
 import { DEFAULT_PANTRY_STAPLES } from '@/lib/pantry';
 import { fetchMonthlyAiUsage, type MonthlyAiUsage } from '@/services/aiUsage';
 import {
@@ -134,7 +142,11 @@ export function MorePage() {
   const [inviteEmail, setInviteEmail] = useState('');
   const [inviteRole, setInviteRole] = useState<HouseholdRole>('member');
   const [creatingInvite, setCreatingInvite] = useState(false);
-  const [latestInviteUrl, setLatestInviteUrl] = useState<string | null>(null);
+  const [latestInvite, setLatestInvite] = useState<{
+    url: string;
+    email: string | null;
+    role: HouseholdRole;
+  } | null>(null);
   const [copiedInviteId, setCopiedInviteId] = useState<string | null>(null);
 
   // Skafferi & butikskategorier
@@ -207,7 +219,7 @@ export function MorePage() {
     setRenaming(false);
     setConfirmLeave(false);
     setConfirmRemoveUserId(null);
-    setLatestInviteUrl(null);
+    setLatestInvite(null);
     setHhError(null);
   }, [activeHouseholdId]);
 
@@ -310,12 +322,26 @@ export function MorePage() {
   };
 
   const handleCopyInviteUrl = async (id: string, url: string) => {
-    try {
-      await navigator.clipboard.writeText(url);
+    const ok = await copyTextToClipboard(url);
+    if (ok) {
       setCopiedInviteId(id);
       setTimeout(() => setCopiedInviteId(null), 2200);
-    } catch {
-      setLatestInviteUrl(url);
+    }
+  };
+
+  const handleShareInvite = async (
+    id: string,
+    msg: { subject: string; body: string },
+    url: string
+  ) => {
+    const res = await shareWelcomeMessage({
+      title: msg.subject,
+      text: msg.body,
+      url,
+    });
+    if (res === 'shared' || res === 'copied') {
+      setCopiedInviteId(`share-${id}`);
+      setTimeout(() => setCopiedInviteId(null), 2200);
     }
   };
 
@@ -725,17 +751,23 @@ export function MorePage() {
             <form
               onSubmit={(e) => {
                 e.preventDefault();
+                const capturedEmail = inviteEmail.trim() || null;
+                const capturedRole = inviteRole;
                 setCreatingInvite(true);
                 setHhError(null);
-                setLatestInviteUrl(null);
+                setLatestInvite(null);
                 void createInvitation({
-                  email: inviteEmail.trim() || null,
-                  role: inviteRole,
+                  email: capturedEmail,
+                  role: capturedRole,
                 })
                   .then((inv) => {
                     const url = buildInviteUrl(inv.token);
                     setInviteEmail('');
-                    setLatestInviteUrl(url);
+                    setLatestInvite({
+                      url,
+                      email: capturedEmail,
+                      role: capturedRole,
+                    });
                     flashSuccess('Inbjudningslänk skapad!');
                   })
                   .catch((err) =>
@@ -777,37 +809,21 @@ export function MorePage() {
               </button>
             </form>
 
-            {latestInviteUrl && (
-              <div className="mt-3 rounded-2xl border border-[var(--herb)]/40 bg-[var(--herb-soft)] p-3">
-                <div className="text-[12px] font-bold text-[var(--herb-text)]">
-                  Ny länk redo att delas
-                </div>
-                <div className="mt-1.5 flex gap-2">
-                  <input
-                    type="text"
-                    readOnly
-                    value={latestInviteUrl}
-                    onFocus={(e) => e.currentTarget.select()}
-                    className="h-9 min-w-0 flex-1 rounded-lg border border-[var(--line2)] bg-[var(--surface)] px-2.5 text-[12px] text-[var(--ink)] outline-none"
-                  />
-                  <button
-                    type="button"
-                    onClick={() =>
-                      void handleCopyInviteUrl('latest', latestInviteUrl)
-                    }
-                    className="inline-flex h-9 shrink-0 items-center gap-1 rounded-lg bg-[var(--ink)] px-3 text-[12px] font-semibold text-[var(--bg)]"
-                  >
-                    {copiedInviteId === 'latest' ? (
-                      <>
-                        <Check size={13} /> Kopierad
-                      </>
-                    ) : (
-                      <>
-                        <Copy size={13} /> Kopiera
-                      </>
-                    )}
-                  </button>
-                </div>
+            {latestInvite && (
+              <div className="mt-3">
+                <WelcomeShareCard
+                  title="Ny länk redo att delas"
+                  subtitle={latestInvite.email ?? 'Öppen länk'}
+                  copyLinkUrl={latestInvite.url}
+                  shareUrl={latestInvite.url}
+                  message={buildInviteWelcomeMessage({
+                    householdName: activeHousehold.name,
+                    inviteUrl: latestInvite.url,
+                    email: latestInvite.email,
+                    role: latestInvite.role,
+                  })}
+                  onDismiss={() => setLatestInvite(null)}
+                />
               </div>
             )}
 
@@ -819,6 +835,12 @@ export function MorePage() {
                 <div className="space-y-1.5">
                   {invitations.map((inv) => {
                     const url = buildInviteUrl(inv.token);
+                    const msg = buildInviteWelcomeMessage({
+                      householdName: activeHousehold.name,
+                      inviteUrl: url,
+                      email: inv.email,
+                      role: inv.role,
+                    });
                     return (
                       <div
                         key={inv.id}
@@ -834,6 +856,29 @@ export function MorePage() {
                           </div>
                         </div>
                         <div className="flex shrink-0 items-center gap-1">
+                          <a
+                            href={msg.mailtoUrl}
+                            aria-label="Skicka med mejl"
+                            title="Skicka med mejl"
+                            className="flex h-8 w-8 items-center justify-center rounded-lg border border-[var(--line2)] bg-[var(--surface)] text-[var(--acc-text)]"
+                          >
+                            <Mail size={14} />
+                          </a>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              void handleShareInvite(inv.id, msg, url)
+                            }
+                            aria-label="Dela inbjudan"
+                            title="Dela inbjudan"
+                            className="flex h-8 w-8 items-center justify-center rounded-lg border border-[var(--line2)] bg-[var(--surface)] text-[var(--ink)]"
+                          >
+                            {copiedInviteId === `share-${inv.id}` ? (
+                              <Check size={14} className="text-[var(--herb)]" />
+                            ) : (
+                              <Share2 size={14} />
+                            )}
+                          </button>
                           <button
                             type="button"
                             onClick={() => void handleCopyInviteUrl(inv.id, url)}
