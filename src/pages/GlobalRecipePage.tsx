@@ -147,6 +147,14 @@ export function GlobalRecipePage() {
         householdId: res.householdId,
         householdName: hhName,
       });
+      if (res.householdId === activeHouseholdId) {
+        setDetail((prev) =>
+          prev
+            ? { ...prev, in_my_cookbook: true, my_recipe_id: res.recipeId }
+            : prev
+        );
+        await refreshRecipes(res.householdId);
+      }
     } catch (err) {
       setSaveError(
         err instanceof Error
@@ -164,7 +172,7 @@ export function GlobalRecipePage() {
       if (targetHouseholdId && targetHouseholdId !== activeHouseholdId) {
         await switchHousehold(targetHouseholdId);
       }
-      await refreshRecipes();
+      await refreshRecipes(targetHouseholdId || undefined);
       navigate(`/recept/${recipeId}`);
     } finally {
       setOpeningSaved(false);

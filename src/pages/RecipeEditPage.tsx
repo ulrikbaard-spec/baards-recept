@@ -15,6 +15,7 @@ import {
   X,
 } from 'lucide-react';
 import { PasteImageTarget } from '@/components/PasteImageTarget';
+import { UnitPicker } from '@/components/UnitPicker';
 import { RECIPE_CATEGORIES, type RecipeCategory } from '@/config/family';
 import { useHouseholds } from '@/hooks/useHouseholds';
 import { useRecipes } from '@/hooks/useRecipes';
@@ -27,7 +28,6 @@ import { processRecipeImage } from '@/lib/image';
 import { findPossibleDuplicate } from '@/lib/recipeParser';
 import { moveArrayItem, normalizeTags } from '@/lib/recipeTools';
 import { formatEditableQuantity, parseQuantityInput } from '@/lib/scaling';
-import { COMMON_UNITS } from '@/lib/units';
 import { importFromText, type ImportResultMeta } from '@/services/importRecipe';
 import type { RecipeDraft } from '@/types/recipe';
 
@@ -500,12 +500,6 @@ export function RecipeEditPage() {
         </div>
       )}
 
-      <datalist id="baards-units-list">
-        {COMMON_UNITS.map((u) => (
-          <option key={u} value={u} />
-        ))}
-      </datalist>
-
       <div className="mt-5 space-y-5">
         <div>
           <div className="relative h-44 overflow-hidden rounded-[20px] border border-[var(--line)] bg-[var(--surface2)]">
@@ -691,7 +685,7 @@ export function RecipeEditPage() {
           <div className="divide-y divide-[var(--line)]">
             {ingredients.map((row, idx) => (
               <div key={row.key} className="space-y-1.5 py-2.5">
-                <div className="grid grid-cols-[62px_62px_1fr_auto] gap-1.5">
+                <div className="grid grid-cols-[72px_108px_1fr] gap-1.5 sm:grid-cols-[76px_112px_1fr_auto]">
                   <input
                     type="text"
                     aria-label={`Mängd rad ${idx + 1}`}
@@ -704,22 +698,18 @@ export function RecipeEditPage() {
                         )
                       )
                     }
-                    className="h-11 min-w-0 rounded-xl border border-[var(--line2)] bg-[var(--surface)] px-2 text-[15px] font-bold text-[var(--ink)] outline-none placeholder:font-normal placeholder:text-[var(--muted)]"
+                    className="h-11 min-w-0 rounded-xl border border-[var(--line2)] bg-[var(--surface)] px-2.5 text-[15px] font-bold text-[var(--ink)] outline-none placeholder:font-normal placeholder:text-[var(--muted)]"
                   />
-                  <input
-                    type="text"
-                    list="baards-units-list"
-                    aria-label={`Enhet rad ${idx + 1}`}
-                    placeholder="Enhet"
+                  <UnitPicker
+                    ariaLabel={`Enhet rad ${idx + 1}`}
                     value={row.unit}
-                    onChange={(e) =>
+                    onChange={(nextUnit) =>
                       setIngredients((prev) =>
                         prev.map((r) =>
-                          r.key === row.key ? { ...r, unit: e.target.value } : r
+                          r.key === row.key ? { ...r, unit: nextUnit } : r
                         )
                       )
                     }
-                    className="h-11 min-w-0 rounded-xl border border-[var(--line2)] bg-[var(--surface)] px-2 text-[15px] text-[var(--ink)] outline-none placeholder:text-[var(--muted)]"
                   />
                   <input
                     type="text"
@@ -735,7 +725,7 @@ export function RecipeEditPage() {
                     }
                     className="h-11 min-w-0 rounded-xl border border-[var(--line2)] bg-[var(--surface)] px-2.5 text-[15px] text-[var(--ink)] outline-none placeholder:text-[var(--muted)]"
                   />
-                  <div className="flex items-center">
+                  <div className="hidden items-center sm:flex">
                     <button
                       type="button"
                       disabled={idx === 0}
@@ -775,7 +765,7 @@ export function RecipeEditPage() {
                   </div>
                 </div>
 
-                <div className="grid grid-cols-2 gap-1.5 pr-10">
+                <div className="grid grid-cols-[1fr_1fr_auto] items-center gap-1.5 sm:grid-cols-2 sm:pr-10">
                   <input
                     type="text"
                     placeholder="Notering (t.ex. finhackad)"
@@ -802,6 +792,44 @@ export function RecipeEditPage() {
                     }
                     className="h-9 min-w-0 rounded-xl border border-dashed border-[var(--line2)] bg-transparent px-2.5 text-[13px] text-[var(--muted)] outline-none placeholder:text-[var(--muted)]/80"
                   />
+                  <div className="flex items-center sm:hidden">
+                    <button
+                      type="button"
+                      disabled={idx === 0}
+                      aria-label={`Flytta ingrediens ${idx + 1} upp`}
+                      onClick={() =>
+                        setIngredients((prev) => moveArrayItem(prev, idx, idx - 1))
+                      }
+                      className="flex h-8 w-7 items-center justify-center rounded-lg text-[var(--muted)] hover:bg-[var(--surface2)] hover:text-[var(--ink)] disabled:opacity-30"
+                    >
+                      <ArrowUp size={14} />
+                    </button>
+                    <button
+                      type="button"
+                      disabled={idx === ingredients.length - 1}
+                      aria-label={`Flytta ingrediens ${idx + 1} ner`}
+                      onClick={() =>
+                        setIngredients((prev) => moveArrayItem(prev, idx, idx + 1))
+                      }
+                      className="flex h-8 w-7 items-center justify-center rounded-lg text-[var(--muted)] hover:bg-[var(--surface2)] hover:text-[var(--ink)] disabled:opacity-30"
+                    >
+                      <ArrowDown size={14} />
+                    </button>
+                    <button
+                      type="button"
+                      aria-label="Ta bort ingrediens"
+                      onClick={() =>
+                        setIngredients((prev) =>
+                          prev.length > 1
+                            ? prev.filter((r) => r.key !== row.key)
+                            : [emptyIngredientRow()]
+                        )
+                      }
+                      className="flex h-8 w-7 items-center justify-center rounded-lg text-[var(--muted)] hover:text-[var(--danger)]"
+                    >
+                      <X size={15} />
+                    </button>
+                  </div>
                 </div>
               </div>
             ))}

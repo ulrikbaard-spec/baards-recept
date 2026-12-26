@@ -154,6 +154,9 @@ export function SharedRecipePage() {
         householdId: res.householdId,
         householdName: hhName,
       });
+      if (res.householdId === activeHouseholdId) {
+        await refreshRecipes(res.householdId);
+      }
     } catch (err) {
       setSaveError(
         err instanceof Error
@@ -172,7 +175,7 @@ export function SharedRecipePage() {
       if (savedResult.householdId !== activeHouseholdId) {
         await switchHousehold(savedResult.householdId);
       }
-      await refreshRecipes();
+      await refreshRecipes(savedResult.householdId);
       navigate(`/recept/${savedResult.recipeId}`);
     } finally {
       setOpeningSaved(false);

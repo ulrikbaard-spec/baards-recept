@@ -58,7 +58,7 @@ interface RecipesContextValue {
   setAllRecipesGlobal: (isGlobal: boolean) => Promise<number>;
   markCookedToday: (recipeId: string, cookedAtIso?: string) => Promise<void>;
   removeCookLog: (logId: string) => Promise<void>;
-  refresh: () => Promise<void>;
+  refresh: (overrideHouseholdId?: string) => Promise<void>;
 }
 
 const RecipesContext = createContext<RecipesContextValue | null>(null);
@@ -72,9 +72,10 @@ export function RecipesProvider({ children }: { children: React.ReactNode }) {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
-  const refresh = useCallback(async () => {
-    if (isLiveSupabase && householdsLoading) return;
-    if (isLiveSupabase && !activeHouseholdId) {
+  const refresh = useCallback(async (overrideHouseholdId?: string) => {
+    const targetHouseholdId = overrideHouseholdId ?? activeHouseholdId;
+    if (isLiveSupabase && householdsLoading && !overrideHouseholdId) return;
+    if (isLiveSupabase && !targetHouseholdId) {
       setRecipes([]);
       setUserStates([]);
       setCookLogs([]);
@@ -86,7 +87,7 @@ export function RecipesProvider({ children }: { children: React.ReactNode }) {
     setLoading(true);
     setError(null);
     try {
-      const list = await fetchRecipes(activeHouseholdId);
+      const list = await fetchRecipes(targetHouseholdId);
       const stateData = await fetchAllRecipeState(
         isLiveSupabase ? list.map((r) => r.id) : undefined
       );
