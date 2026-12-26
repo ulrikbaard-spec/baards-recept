@@ -16,6 +16,7 @@ import {
   Star,
   X,
 } from 'lucide-react';
+import { BrandMark } from '@/components/BrandMark';
 import { FridgeSearchModal } from '@/components/FridgeSearchModal';
 import { HouseholdSwitcher } from '@/components/HouseholdSwitcher';
 import { RECIPE_CATEGORIES, type RecipeCategory } from '@/config/family';
@@ -194,11 +195,14 @@ export function RecipesPage() {
   return (
     <div className="pt-10">
       <header className="flex items-end justify-between px-5">
-        <div>
-          <HouseholdSwitcher />
-          <h1 className="font-serif-editorial text-[36px] leading-[1.08] font-medium tracking-[-0.015em] text-[var(--ink)]">
-            Recept
-          </h1>
+        <div className="flex items-center gap-3">
+          <BrandMark size="sm" showWordmark={false} />
+          <div>
+            <HouseholdSwitcher />
+            <h1 className="font-serif-editorial text-[36px] leading-[1.08] font-medium tracking-[-0.015em] text-[var(--ink)]">
+              Recept
+            </h1>
+          </div>
         </div>
 
         <Link

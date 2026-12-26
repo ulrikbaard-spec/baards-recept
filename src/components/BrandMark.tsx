@@ -9,19 +9,16 @@ export function BrandMark({ size = 'lg', showWordmark = true }: BrandMarkProps) 
   return (
     <div className="inline-flex items-center gap-3.5">
       <div
-        className={`flex items-center justify-center bg-[var(--acc)] text-[#FBEFE6] select-none ${
-          isLarge ? 'h-[68px] w-[68px] rounded-[20px]' : 'h-12 w-12 rounded-[14px]'
+        className={`flex shrink-0 items-center justify-center overflow-hidden border border-[var(--line)] bg-[#F8F4E9] select-none ${
+          isLarge ? 'h-[72px] w-[72px] rounded-[20px]' : 'h-11 w-11 rounded-[14px]'
         }`}
-        style={{ boxShadow: '0 10px 24px rgba(180, 71, 42, 0.28)' }}
-        aria-hidden="true"
+        style={{ boxShadow: '0 8px 20px rgba(42, 33, 27, 0.12)' }}
       >
-        <span
-          className={`font-serif-editorial italic font-medium tracking-[-0.04em] ${
-            isLarge ? 'text-[30px]' : 'text-[22px]'
-          }`}
-        >
-          BR
-        </span>
+        <img
+          src={`${import.meta.env.BASE_URL}logo.png`}
+          alt="Baards recept"
+          className="h-full w-full object-contain"
+        />
       </div>
 
       {showWordmark && (

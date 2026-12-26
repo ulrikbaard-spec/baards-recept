@@ -1,4 +1,4 @@
-const CACHE_NAME = 'baards-recept-v24';
+const CACHE_NAME = 'baards-recept-v25';
 
 self.addEventListener('install', (event) => {
   event.waitUntil(self.skipWaiting());
@@ -41,6 +41,7 @@ self.addEventListener('fetch', (event) => {
   // Statiska filer: stale-while-revalidate
   if (
     url.pathname.includes('/assets/') ||
+    url.pathname.endsWith('.png') ||
     url.pathname.endsWith('.svg') ||
     url.pathname.endsWith('.webmanifest')
   ) {
