@@ -103,15 +103,6 @@ Deno.serve(async (req) => {
 
     const adminClient = createClient(supabaseUrl, serviceRoleKey);
     const email = user.email.toLowerCase();
-    const { data: allowed } = await adminClient
-      .from('allowed_users')
-      .select('email')
-      .eq('email', email)
-      .maybeSingle();
-
-    if (!allowed) {
-      return jsonResponse({ error: 'Den här e-postadressen saknar behörighet.' }, 403);
-    }
 
     const body = (await req.json()) as TranslateBody;
     const recipeId = (body.recipeId ?? '').trim();
@@ -121,7 +112,40 @@ Deno.serve(async (req) => {
       return jsonResponse({ error: 'Recept-ID saknas.' }, 400);
     }
 
-    // 1. Kontrollera cache först (noll AI-kostnad)
+    // 1. Hämta recept + verifiera behörighet i receptets kokbok
+    const { data: recipe, error: recErr } = await adminClient
+      .from('recipes')
+      .select('id, household_id, title, notes')
+      .eq('id', recipeId)
+      .maybeSingle();
+
+    if (recErr || !recipe) {
+      return jsonResponse({ error: 'Kunde inte hitta receptet.' }, 404);
+    }
+
+    const householdId = recipe.household_id as string;
+    const { data: profile } = await adminClient
+      .from('profiles')
+      .select('is_super_admin')
+      .eq('user_id', user.id)
+      .maybeSingle();
+
+    if (!profile?.is_super_admin) {
+      const { data: mem } = await adminClient
+        .from('household_members')
+        .select('household_id')
+        .eq('household_id', householdId)
+        .eq('user_id', user.id)
+        .maybeSingle();
+      if (!mem) {
+        return jsonResponse(
+          { error: 'Du har inte åtkomst till det här receptet.' },
+          403
+        );
+      }
+    }
+
+    // 2. Kontrollera cache först (noll AI-kostnad)
     const { data: cachedRow } = await adminClient
       .from('recipe_translations')
       .select('*')
@@ -136,15 +160,41 @@ Deno.serve(async (req) => {
       });
     }
 
-    // 2. Hämta recept + ingredienser + steg
-    const { data: recipe, error: recErr } = await adminClient
-      .from('recipes')
-      .select('id, title, notes')
-      .eq('id', recipeId)
+    // 3. Kontrollera kokbokens AI-kvot för innevarande månad
+    const { data: hh } = await adminClient
+      .from('households')
+      .select('name, settings')
+      .eq('id', householdId)
       .maybeSingle();
 
-    if (recErr || !recipe) {
-      return jsonResponse({ error: 'Kunde inte hitta receptet.' }, 404);
+    const hhSettings =
+      hh?.settings && typeof hh.settings === 'object'
+        ? (hh.settings as Record<string, unknown>)
+        : {};
+    const rawLimit = hhSettings.ai_monthly_limit;
+    const aiMonthlyLimit =
+      typeof rawLimit === 'number' && Number.isFinite(rawLimit) && rawLimit > 0
+        ? Math.round(rawLimit)
+        : 50;
+
+    const now = new Date();
+    const monthStart = new Date(
+      Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1)
+    ).toISOString();
+    const { count: usedCount } = await adminClient
+      .from('ai_usage')
+      .select('id', { count: 'exact', head: true })
+      .eq('household_id', householdId)
+      .eq('used_ai', true)
+      .gte('created_at', monthStart);
+
+    if ((usedCount ?? 0) >= aiMonthlyLimit) {
+      return jsonResponse(
+        {
+          error: `Månadens AI-gräns (${usedCount ?? 0}/${aiMonthlyLimit}) är nådd för ${hh?.name ?? 'kokboken'}. Kontakta admin för att höja gränsen.`,
+        },
+        429
+      );
     }
 
     const [{ data: ingredients }, { data: steps }] = await Promise.all([
@@ -261,6 +311,7 @@ Returnera ENBART giltig JSON med exakt denna struktur:
     const costSek = Number((((promptTokens * 0.15 + outputTokens * 0.6) / 1_000_000) * 10.5).toFixed(4));
 
     await adminClient.from('ai_usage').insert({
+      household_id: householdId,
       user_id: user.id,
       user_email: email,
       source_type: 'text',

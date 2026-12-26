@@ -14,7 +14,9 @@ import {
   Type,
   X,
 } from 'lucide-react';
+import { HouseholdSwitcher } from '@/components/HouseholdSwitcher';
 import { PasteImageTarget } from '@/components/PasteImageTarget';
+import { useHouseholds } from '@/hooks/useHouseholds';
 import {
   extractImageFromClipboardData,
   readImageFromClipboard,
@@ -57,6 +59,7 @@ Gör så här:
 
 export function ImportPage() {
   const navigate = useNavigate();
+  const { activeHouseholdId } = useHouseholds();
 
   const [openPanel, setOpenPanel] = useState<'url' | 'photo' | 'text' | null>('url');
   const [urlInput, setUrlInput] = useState('');
@@ -133,12 +136,15 @@ export function ImportPage() {
       if (!file) return;
       e.preventDefault();
       void runImport('Inklistrad bild', () =>
-        importFromPhoto(file, { translateToSwedish })
+        importFromPhoto(file, {
+          translateToSwedish,
+          householdId: activeHouseholdId,
+        })
       );
     };
     window.addEventListener('paste', onWindowPaste);
     return () => window.removeEventListener('paste', onWindowPaste);
-  }, [busyLabel, runImport, translateToSwedish]);
+  }, [activeHouseholdId, busyLabel, runImport, translateToSwedish]);
 
   const handlePastePhotoButton = async () => {
     setError(null);
@@ -146,7 +152,10 @@ export function ImportPage() {
     try {
       const file = await readImageFromClipboard();
       void runImport('Inklistrad bild', () =>
-        importFromPhoto(file, { translateToSwedish })
+        importFromPhoto(file, {
+          translateToSwedish,
+          householdId: activeHouseholdId,
+        })
       );
     } catch (err) {
       setError(
@@ -160,14 +169,20 @@ export function ImportPage() {
   const handleUrlSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     void runImport(urlInput.trim() || 'Webblänk', () =>
-      importFromUrl(urlInput, { translateToSwedish })
+      importFromUrl(urlInput, {
+        translateToSwedish,
+        householdId: activeHouseholdId,
+      })
     );
   };
 
   const handleTextSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     void runImport('Inklistrad text', () =>
-      importFromText(textInput, { translateToSwedish })
+      importFromText(textInput, {
+        translateToSwedish,
+        householdId: activeHouseholdId,
+      })
     );
   };
 
@@ -176,7 +191,10 @@ export function ImportPage() {
     e.target.value = '';
     if (!file) return;
     void runImport(file.name, () =>
-      importFromPhoto(file, { translateToSwedish })
+      importFromPhoto(file, {
+        translateToSwedish,
+        householdId: activeHouseholdId,
+      })
     );
   };
 
@@ -184,7 +202,12 @@ export function ImportPage() {
     const file = e.target.files?.[0];
     e.target.value = '';
     if (!file) return;
-    void runImport(file.name, () => importFromPdf(file, { translateToSwedish }));
+    void runImport(file.name, () =>
+      importFromPdf(file, {
+        translateToSwedish,
+        householdId: activeHouseholdId,
+      })
+    );
   };
 
   const handleVideoChange = (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -192,7 +215,10 @@ export function ImportPage() {
     e.target.value = '';
     if (!file) return;
     void runImport(file.name, () =>
-      importFromVideo(file, { translateToSwedish })
+      importFromVideo(file, {
+        translateToSwedish,
+        householdId: activeHouseholdId,
+      })
     );
   };
 
@@ -248,6 +274,7 @@ export function ImportPage() {
 
   return (
     <div className="px-5 pt-10">
+      <HouseholdSwitcher />
       <h1 className="font-serif-editorial text-[36px] leading-[1.08] font-medium tracking-[-0.015em] text-[var(--ink)]">
         Importera
       </h1>

@@ -13,7 +13,7 @@ interface FridgeSearchModalProps {
 
 export function FridgeSearchModal({ onClose }: FridgeSearchModalProps) {
   const navigate = useNavigate();
-  const { activePantryStaples } = useHouseholds();
+  const { activeHouseholdId, activePantryStaples } = useHouseholds();
   const { recipes } = useRecipes();
 
   const [inputText, setInputText] = useState('');
@@ -55,7 +55,10 @@ export function FridgeSearchModal({ onClose }: FridgeSearchModalProps) {
     setAiLoading(true);
     setAiError(null);
     try {
-      const suggestions = await suggestFridgeRecipesWithAi(active);
+      const suggestions = await suggestFridgeRecipesWithAi(
+        active,
+        activeHouseholdId
+      );
       setAiSuggestions(suggestions);
     } catch (err) {
       setAiError(

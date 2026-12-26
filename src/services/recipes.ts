@@ -1,6 +1,6 @@
 import type { RecipeCategory } from '@/config/family';
 import { SEED_RECIPES } from '@/data/seedRecipes';
-import { normalizeTags } from '@/lib/recipeTools';
+import { buildCopyDraftFromRecipe, normalizeTags } from '@/lib/recipeTools';
 import { isSupabaseConfigured, supabase } from '@/services/supabase';
 import type { Recipe, RecipeDraft, RecipeIngredient, RecipeStep } from '@/types/recipe';
 
@@ -476,4 +476,33 @@ export async function deleteRecipe(id: string): Promise<void> {
   if (error) {
     throw new Error(`Kunde inte ta bort receptet: ${error.message}`);
   }
+}
+
+export async function copyRecipeToHousehold(
+  recipe: Recipe,
+  targetHouseholdId: string,
+  authorEmail: string | null
+): Promise<Recipe> {
+  const draft = buildCopyDraftFromRecipe(recipe);
+
+  if (!isSupabaseConfigured || !supabase) {
+    return createRecipe(
+      { ...draft, image_url: recipe.image_url },
+      authorEmail,
+      targetHouseholdId
+    );
+  }
+
+  if (recipe.image_path) {
+    const newPath = `${targetHouseholdId}/${makeId()}/${Date.now()}.jpg`;
+    const { error: copyErr } = await supabase.storage
+      .from('recipe-images')
+      .copy(recipe.image_path, newPath);
+    if (!copyErr) {
+      draft.image_path = newPath;
+      draft.image_url = null;
+    }
+  }
+
+  return createRecipe(draft, authorEmail, targetHouseholdId);
 }

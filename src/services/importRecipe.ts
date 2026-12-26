@@ -15,6 +15,7 @@ export type ImportSourceType = 'url' | 'photo' | 'pdf' | 'text' | 'video';
 
 export interface ImportOptions {
   translateToSwedish?: boolean;
+  householdId?: string | null;
 }
 
 export interface ImportResultMeta {
@@ -189,6 +190,7 @@ export async function importFromUrl(
       sourceType: 'url',
       url: normalizedUrl,
       translateToSwedish,
+      householdId: options?.householdId ?? undefined,
     });
     const draft = mapEdgeResponseToDraft(res);
     return {
@@ -254,7 +256,11 @@ export async function importFromUrl(
 
 export async function importFromText(
   rawText: string,
-  options?: { forceAi?: boolean; translateToSwedish?: boolean }
+  options?: {
+    forceAi?: boolean;
+    translateToSwedish?: boolean;
+    householdId?: string | null;
+  }
 ): Promise<ImportResult> {
   const trimmed = rawText.trim();
   if (trimmed.length < 15) {
@@ -270,6 +276,7 @@ export async function importFromText(
         sourceType: 'text',
         text: trimmed,
         translateToSwedish,
+        householdId: options?.householdId ?? undefined,
       });
       const draft = mapEdgeResponseToDraft(res);
       return {
@@ -330,6 +337,7 @@ export async function importFromPhoto(
         mimeType: 'image/jpeg',
         fileName: file.name,
         translateToSwedish,
+        householdId: options?.householdId ?? undefined,
       });
       const draft = mapEdgeResponseToDraft(res);
       draft.image_url = processed.dataUrl;
@@ -420,6 +428,7 @@ export async function importFromPdf(
         mimeType: 'application/pdf',
         fileName: file.name,
         translateToSwedish,
+        householdId: options?.householdId ?? undefined,
       });
       const draft = mapEdgeResponseToDraft(res);
       return {
@@ -522,6 +531,7 @@ export async function importFromVideo(
     mimeType: file.type || 'video/mp4',
     fileName: file.name,
     translateToSwedish,
+    householdId: options?.householdId ?? undefined,
   });
 
   const draft = mapEdgeResponseToDraft(res);
@@ -544,7 +554,8 @@ export async function importFromVideo(
 }
 
 export async function suggestFridgeRecipesWithAi(
-  fridgeItems: string[]
+  fridgeItems: string[],
+  householdId?: string | null
 ): Promise<RecipeDraft[]> {
   if (!isSupabaseConfigured || !supabase) {
     throw new Error(
@@ -559,7 +570,11 @@ export async function suggestFridgeRecipesWithAi(
   const { data, error } = await supabase.functions.invoke<EdgeImportResponse>(
     'import-recipe',
     {
-      body: { sourceType: 'fridge', fridgeItems: cleaned },
+      body: {
+        sourceType: 'fridge',
+        fridgeItems: cleaned,
+        householdId: householdId ?? undefined,
+      },
     }
   );
 

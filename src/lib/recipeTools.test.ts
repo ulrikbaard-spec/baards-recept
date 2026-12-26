@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  buildCopyDraftFromRecipe,
   formatCookLogDateSv,
   formatRecipeShareText,
   moveArrayItem,
@@ -106,5 +107,55 @@ describe('recipeTools', () => {
     expect(
       normalizeTags(['Choklad', 'choklad', '  JUL ', 'jul', '', '  ', 'Pasta', 'pasta'])
     ).toEqual(['choklad', 'jul', 'pasta']);
+  });
+
+  it('skapar en ren kopia-draft utan gamla IDn och utan att mutera originalet', () => {
+    const draft = buildCopyDraftFromRecipe({
+      id: 'old-id',
+      title: 'Köttbullar',
+      category: 'Huvudrätt',
+      tags: ['Klassiker', 'klassiker'],
+      servings: 4,
+      display_servings: 6,
+      prep_minutes: 15,
+      cook_minutes: 20,
+      source_name: 'Familj',
+      source_url: 'https://example.com',
+      image_url: 'https://signed.example/img.jpg',
+      image_path: 'h1/old-id/1.jpg',
+      notes: 'Gott!',
+      ingredients: [
+        {
+          id: 'i-old',
+          group_name: null,
+          quantity: 500,
+          quantity_max: null,
+          unit: 'g',
+          item: 'blandfärs',
+          note: null,
+          sort_order: 0,
+        },
+      ],
+      steps: [
+        {
+          id: 's-old',
+          step_number: 1,
+          instruction: 'Rulla och stek.',
+          duration_minutes: 10,
+        },
+      ],
+      created_by: 'ulrik@baard.se',
+      created_at: '',
+      updated_at: '',
+    });
+
+    expect(draft.title).toBe('Köttbullar');
+    expect(draft.tags).toEqual(['klassiker']);
+    expect(draft.display_servings).toBe(6);
+    expect(draft.image_path).toBeNull();
+    expect(draft.image_url).toBeNull();
+    expect('id' in draft.ingredients[0]).toBe(false);
+    expect('id' in draft.steps[0]).toBe(false);
+    expect(draft.ingredients[0].item).toBe('blandfärs');
   });
 });

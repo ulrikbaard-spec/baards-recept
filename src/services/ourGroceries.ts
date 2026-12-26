@@ -52,7 +52,9 @@ async function extractEdgeErrorPayload(error: unknown): Promise<{
   };
 }
 
-export async function fetchOurGroceriesLists(): Promise<{
+export async function fetchOurGroceriesLists(
+  householdId?: string | null
+): Promise<{
   configured: boolean;
   lists: OurGroceriesList[];
   categories: string[];
@@ -70,7 +72,7 @@ export async function fetchOurGroceriesLists(): Promise<{
   const { data, error } = await supabase.functions.invoke<EdgeListsResponse>(
     'ourgroceries-sync',
     {
-      body: { action: 'lists' },
+      body: { action: 'lists', householdId: householdId ?? undefined },
     }
   );
 
@@ -102,6 +104,7 @@ export async function fetchOurGroceriesLists(): Promise<{
 
 export async function sendToOurGroceries(params: {
   items: Array<string | OurGroceriesSendItemInput>;
+  householdId?: string | null;
   listId?: string;
   listName?: string;
 }): Promise<{
@@ -120,6 +123,7 @@ export async function sendToOurGroceries(params: {
     {
       body: {
         action: 'send',
+        householdId: params.householdId ?? undefined,
         items: params.items,
         listId: params.listId,
         listName: params.listName?.trim() || DEFAULT_OURGROCERIES_LIST_NAME,

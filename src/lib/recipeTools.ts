@@ -3,7 +3,7 @@ import {
   formatScaledIngredient,
   type UnitSystem,
 } from '@/lib/units';
-import type { RecipeIngredient, RecipeStep } from '@/types/recipe';
+import type { Recipe, RecipeDraft, RecipeIngredient, RecipeStep } from '@/types/recipe';
 
 const MONTHS_SHORT_SV = [
   'jan',
@@ -142,4 +142,37 @@ export function formatRecipeShareText(params: {
   }
 
   return lines.join('\n').trim();
+}
+
+export function buildCopyDraftFromRecipe(recipe: Recipe): RecipeDraft {
+  return {
+    title: recipe.title.trim(),
+    category: recipe.category,
+    tags: normalizeTags(recipe.tags),
+    servings: recipe.servings,
+    display_servings:
+      typeof recipe.display_servings === 'number' ? recipe.display_servings : null,
+    prep_minutes: recipe.prep_minutes,
+    cook_minutes: recipe.cook_minutes,
+    source_name: recipe.source_name,
+    source_url: recipe.source_url,
+    image_url: recipe.image_path ? null : recipe.image_url,
+    image_path: null,
+    notes: recipe.notes,
+    ingredients: recipe.ingredients.map((ing, idx) => ({
+      group_name: ing.group_name,
+      quantity: ing.quantity,
+      quantity_max: ing.quantity_max,
+      unit: ing.unit,
+      item: ing.item,
+      note: ing.note,
+      original_text: ing.original_text ?? null,
+      sort_order: idx,
+    })),
+    steps: recipe.steps.map((step, idx) => ({
+      step_number: idx + 1,
+      instruction: step.instruction,
+      duration_minutes: step.duration_minutes,
+    })),
+  };
 }

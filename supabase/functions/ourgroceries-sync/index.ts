@@ -15,6 +15,7 @@ type IncomingItem = string | { value: string; category?: string | null };
 
 interface OurGroceriesBody {
   action?: 'lists' | 'send';
+  householdId?: string;
   listId?: string;
   listName?: string;
   items?: IncomingItem[];
@@ -213,16 +214,80 @@ Deno.serve(async (req) => {
     }
 
     const adminClient = createClient(supabaseUrl, serviceRoleKey);
-    const email = user.email.toLowerCase();
-    const { data: allowed } = await adminClient
-      .from('allowed_users')
-      .select('email')
-      .eq('email', email)
+    const body = (await req.json()) as OurGroceriesBody;
+    const action = body.action ?? 'lists';
+
+    const { data: profile } = await adminClient
+      .from('profiles')
+      .select('is_super_admin, active_household_id')
+      .eq('user_id', user.id)
       .maybeSingle();
 
-    if (!allowed) {
-      return jsonResponse({ error: 'Den här e-postadressen saknar behörighet.' }, 403);
+    const isSuperAdmin = Boolean(profile?.is_super_admin);
+    let householdId =
+      (body.householdId ?? '').trim() ||
+      (profile?.active_household_id as string | null | undefined) ||
+      '';
+
+    if (!householdId) {
+      const { data: firstMem } = await adminClient
+        .from('household_members')
+        .select('household_id')
+        .eq('user_id', user.id)
+        .order('joined_at', { ascending: true })
+        .limit(1)
+        .maybeSingle();
+      householdId = (firstMem?.household_id as string | undefined) ?? '';
     }
+
+    if (!householdId) {
+      return jsonResponse(
+        { configured: false, error: 'Du tillhör ingen kokbok ännu.' },
+        403
+      );
+    }
+
+    if (!isSuperAdmin) {
+      const { data: mem } = await adminClient
+        .from('household_members')
+        .select('household_id')
+        .eq('household_id', householdId)
+        .eq('user_id', user.id)
+        .maybeSingle();
+      if (!mem) {
+        return jsonResponse(
+          { configured: false, error: 'Du har inte åtkomst till den här kokboken.' },
+          403
+        );
+      }
+    }
+
+    const { data: hh } = await adminClient
+      .from('households')
+      .select('settings')
+      .eq('id', householdId)
+      .maybeSingle();
+
+    const hhSettings =
+      hh?.settings && typeof hh.settings === 'object'
+        ? (hh.settings as Record<string, unknown>)
+        : {};
+
+    if (!hhSettings.ourgroceries_enabled) {
+      return jsonResponse(
+        {
+          configured: false,
+          error: 'OurGroceries är inte aktiverat för den här kokboken.',
+        },
+        403
+      );
+    }
+
+    const defaultListName =
+      typeof hhSettings.ourgroceries_default_list === 'string' &&
+      hhSettings.ourgroceries_default_list.trim()
+        ? hhSettings.ourgroceries_default_list.trim()
+        : DEFAULT_LIST_NAME;
 
     const ogEmail = (
       Deno.env.get('OURGROCERIES_EMAIL') ||
@@ -251,9 +316,6 @@ Deno.serve(async (req) => {
       );
     }
 
-    const body = (await req.json()) as OurGroceriesBody;
-    const action = body.action ?? 'lists';
-
     const { cookie, teamId, categoryListId } = await signInOurGroceries(
       ogEmail,
       ogPassword
@@ -274,7 +336,7 @@ Deno.serve(async (req) => {
     if (action === 'lists') {
       return jsonResponse({
         configured: true,
-        defaultListName: DEFAULT_LIST_NAME,
+        defaultListName,
         lists,
         categories: categoryInfo.categoryNames,
       });
@@ -298,7 +360,7 @@ Deno.serve(async (req) => {
       }
 
       const requestedId = body.listId?.trim();
-      const requestedName = (body.listName ?? DEFAULT_LIST_NAME).trim().toLowerCase();
+      const requestedName = (body.listName ?? defaultListName).trim().toLowerCase();
 
       const target =
         (requestedId ? lists.find((l) => l.id === requestedId) : undefined) ??
@@ -308,7 +370,7 @@ Deno.serve(async (req) => {
         const available = lists.map((l) => l.name).join(', ') || 'inga listor hittades';
         return jsonResponse(
           {
-            error: `Hittade inte listan "${body.listName ?? DEFAULT_LIST_NAME}" i OurGroceries. Tillgängliga listor: ${available}.`,
+            error: `Hittade inte listan "${body.listName ?? defaultListName}" i OurGroceries. Tillgängliga listor: ${available}.`,
           },
           400
         );

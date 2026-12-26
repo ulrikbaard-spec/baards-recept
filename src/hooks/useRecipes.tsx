@@ -10,6 +10,7 @@ import { useAuth } from '@/hooks/useAuth';
 import { useHouseholds } from '@/hooks/useHouseholds';
 import { buildRecipeMetaMap, EMPTY_RECIPE_META } from '@/lib/recipeMeta';
 import {
+  copyRecipeToHousehold,
   createRecipe,
   deleteRecipe,
   fetchRecipes,
@@ -40,6 +41,10 @@ interface RecipesContextValue {
   addRecipe: (draft: RecipeDraft) => Promise<Recipe>;
   editRecipe: (id: string, draft: RecipeDraft) => Promise<Recipe>;
   removeRecipe: (id: string) => Promise<void>;
+  copyRecipeToOtherHousehold: (
+    recipeId: string,
+    targetHouseholdId: string
+  ) => Promise<Recipe>;
   setRecipeRating: (recipeId: string, rating: number | null) => Promise<void>;
   setRecipeTried: (recipeId: string, tried: boolean) => Promise<void>;
   setRecipePersonalNote: (recipeId: string, note: string) => Promise<void>;
@@ -136,6 +141,25 @@ export function RecipesProvider({ children }: { children: React.ReactNode }) {
     await deleteRecipe(id);
     setRecipes((prev) => prev.filter((r) => r.id !== id));
   }, []);
+
+  const copyRecipeToOtherHousehold = useCallback(
+    async (recipeId: string, targetHouseholdId: string): Promise<Recipe> => {
+      const source = recipes.find((r) => r.id === recipeId);
+      if (!source) {
+        throw new Error('Receptet hittades inte.');
+      }
+      const copied = await copyRecipeToHousehold(
+        source,
+        targetHouseholdId,
+        member?.email ?? null
+      );
+      if (targetHouseholdId === activeHouseholdId) {
+        setRecipes((prev) => [copied, ...prev]);
+      }
+      return copied;
+    },
+    [activeHouseholdId, member?.email, recipes]
+  );
 
   const applyUserStateUpdate = useCallback(
     async (
@@ -268,6 +292,7 @@ export function RecipesProvider({ children }: { children: React.ReactNode }) {
         addRecipe,
         editRecipe,
         removeRecipe,
+        copyRecipeToOtherHousehold,
         setRecipeRating,
         setRecipeTried,
         setRecipePersonalNote,

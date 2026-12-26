@@ -9,6 +9,7 @@ import {
   ChefHat,
   ChevronDown,
   Clock,
+  Copy,
   Heart,
   Info,
   Languages,
@@ -91,6 +92,7 @@ export function RecipeDetailPage() {
     getRecipeMeta,
     loading,
     removeRecipe,
+    copyRecipeToOtherHousehold,
     setRecipeRating,
     setRecipeTried,
     setRecipePersonalNote,
@@ -158,12 +160,22 @@ export function RecipeDetailPage() {
   const [deletingLogId, setDeletingLogId] = useState<string | null>(null);
   const [cookModeOpen, setCookModeOpen] = useState(false);
   const [shoppingPickerOpen, setShoppingPickerOpen] = useState(false);
+  const [copyOpen, setCopyOpen] = useState(false);
+  const [copyingToId, setCopyingToId] = useState<string | null>(null);
+  const [copiedToHousehold, setCopiedToHousehold] = useState<{
+    id: string;
+    name: string;
+  } | null>(null);
   const [autoSwitchingToName, setAutoSwitchingToName] = useState<string | null>(null);
   const [checkedCrossHouseholdForId, setCheckedCrossHouseholdForId] = useState<
     string | null
   >(null);
 
   const recipeCollections = id ? getCollectionsForRecipe(id) : [];
+  const otherHouseholds = useMemo(
+    () => households.filter((h) => h.id !== activeHouseholdId),
+    [activeHouseholdId, households]
+  );
 
   const isoWeek = getIsoWeekNumber(weekStart);
   const weekDays = useMemo(() => getWeekDays(weekStart), [weekStart]);
@@ -626,7 +638,83 @@ export function RecipeDetailPage() {
             <Printer size={14} />
             Skriv ut
           </button>
+
+          {otherHouseholds.length > 0 && (
+            <button
+              type="button"
+              onClick={() => {
+                setCopyOpen((prev) => !prev);
+                setCopiedToHousehold(null);
+              }}
+              className={`inline-flex h-9 items-center gap-1.5 rounded-full border px-3.5 text-[13px] font-semibold transition-colors ${
+                copyOpen
+                  ? 'border-[var(--acc)] bg-[var(--acc-soft)] text-[var(--acc-text)]'
+                  : 'border-[var(--line2)] bg-[var(--surface)] text-[var(--ink)] hover:bg-[var(--surface2)]'
+              }`}
+            >
+              <Copy size={14} />
+              Kopiera till kokbok
+            </button>
+          )}
         </div>
+
+        {copyOpen && otherHouseholds.length > 0 && (
+          <div className="linne-shadow mt-2.5 rounded-2xl bg-[var(--surface)] p-3.5 print:hidden">
+            <div className="text-[12px] font-bold text-[var(--muted)]">
+              Kopiera receptet till en annan kokbok
+            </div>
+            <div className="mt-2 flex flex-wrap gap-1.5">
+              {otherHouseholds.map((hh) => (
+                <button
+                  key={hh.id}
+                  type="button"
+                  disabled={copyingToId !== null}
+                  onClick={() => {
+                    setCopyingToId(hh.id);
+                    setStateError(null);
+                    void copyRecipeToOtherHousehold(recipe.id, hh.id)
+                      .then(() => {
+                        setCopyOpen(false);
+                        setCopiedToHousehold({ id: hh.id, name: hh.name });
+                      })
+                      .catch((err) =>
+                        setStateError(
+                          err instanceof Error
+                            ? err.message
+                            : 'Kunde inte kopiera receptet.'
+                        )
+                      )
+                      .finally(() => setCopyingToId(null));
+                  }}
+                  className="inline-flex h-9 items-center gap-1.5 rounded-full border border-[var(--line2)] bg-[var(--bg)] px-3.5 text-[13px] font-semibold text-[var(--ink)] hover:bg-[var(--surface2)] disabled:opacity-50"
+                >
+                  <Copy size={13} />
+                  {copyingToId === hh.id ? `Kopierar...` : hh.name}
+                </button>
+              ))}
+            </div>
+          </div>
+        )}
+
+        {copiedToHousehold && (
+          <div className="mt-2.5 flex items-center justify-between gap-2 rounded-2xl bg-[var(--herb-soft)] px-4 py-2.5 text-[13px] font-semibold text-[var(--herb-text)] print:hidden">
+            <span className="inline-flex items-center gap-1.5">
+              <Check size={15} strokeWidth={2.6} />
+              Kopierat till {copiedToHousehold.name}!
+            </span>
+            <button
+              type="button"
+              onClick={() => {
+                const targetId = copiedToHousehold.id;
+                setCopiedToHousehold(null);
+                void switchHousehold(targetId).then(() => navigate('/'));
+              }}
+              className="underline underline-offset-4"
+            >
+              Byt dit
+            </button>
+          </div>
+        )}
 
         {collectionsOpen && (
           <div className="linne-shadow mt-2.5 rounded-2xl bg-[var(--surface)] p-3.5 print:hidden">

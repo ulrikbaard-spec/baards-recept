@@ -24,6 +24,7 @@ type SourceType = 'url' | 'photo' | 'pdf' | 'text' | 'video' | 'fridge';
 
 interface ImportBody {
   sourceType: SourceType;
+  householdId?: string;
   url?: string;
   text?: string;
   base64Data?: string;
@@ -31,6 +32,117 @@ interface ImportBody {
   fileName?: string;
   translateToSwedish?: boolean;
   fridgeItems?: string[];
+}
+
+interface AuthorizedHousehold {
+  id: string;
+  name: string;
+  aiMonthlyLimit: number;
+}
+
+async function resolveAuthorizedHousehold(
+  adminClient: ReturnType<typeof createClient>,
+  userId: string,
+  requestedHouseholdId?: string
+): Promise<{ household?: AuthorizedHousehold; status?: number; error?: string }> {
+  const { data: profile } = await adminClient
+    .from('profiles')
+    .select('is_super_admin, active_household_id')
+    .eq('user_id', userId)
+    .maybeSingle();
+
+  const isSuperAdmin = Boolean(profile?.is_super_admin);
+  let householdId =
+    (requestedHouseholdId ?? '').trim() ||
+    (profile?.active_household_id as string | null | undefined) ||
+    '';
+
+  if (!householdId) {
+    const { data: firstMem } = await adminClient
+      .from('household_members')
+      .select('household_id')
+      .eq('user_id', userId)
+      .order('joined_at', { ascending: true })
+      .limit(1)
+      .maybeSingle();
+    householdId = (firstMem?.household_id as string | undefined) ?? '';
+  }
+
+  if (!householdId) {
+    return {
+      status: 403,
+      error: 'Du tillhör ingen kokbok ännu. Skapa eller gå med i en kokbok först.',
+    };
+  }
+
+  if (!isSuperAdmin) {
+    const { data: mem } = await adminClient
+      .from('household_members')
+      .select('household_id')
+      .eq('household_id', householdId)
+      .eq('user_id', userId)
+      .maybeSingle();
+    if (!mem) {
+      return {
+        status: 403,
+        error: 'Du har inte åtkomst till den här kokboken.',
+      };
+    }
+  }
+
+  const { data: hh } = await adminClient
+    .from('households')
+    .select('id, name, settings')
+    .eq('id', householdId)
+    .maybeSingle();
+
+  if (!hh) {
+    return { status: 404, error: 'Kokboken hittades inte.' };
+  }
+
+  const settings =
+    hh.settings && typeof hh.settings === 'object'
+      ? (hh.settings as Record<string, unknown>)
+      : {};
+  const rawLimit = settings.ai_monthly_limit;
+  const aiMonthlyLimit =
+    typeof rawLimit === 'number' && Number.isFinite(rawLimit) && rawLimit > 0
+      ? Math.round(rawLimit)
+      : 50;
+
+  return {
+    household: {
+      id: hh.id as string,
+      name: (hh.name as string) || 'Kokbok',
+      aiMonthlyLimit,
+    },
+  };
+}
+
+async function assertAiQuotaAvailable(
+  adminClient: ReturnType<typeof createClient>,
+  household: AuthorizedHousehold
+): Promise<{ ok: true } | { ok: false; error: string }> {
+  const now = new Date();
+  const monthStart = new Date(
+    Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1)
+  ).toISOString();
+
+  const { count } = await adminClient
+    .from('ai_usage')
+    .select('id', { count: 'exact', head: true })
+    .eq('household_id', household.id)
+    .eq('used_ai', true)
+    .gte('created_at', monthStart);
+
+  const used = count ?? 0;
+  if (used >= household.aiMonthlyLimit) {
+    return {
+      ok: false,
+      error: `Månadens AI-gräns (${used}/${household.aiMonthlyLimit}) är nådd för ${household.name}. Kontakta admin för att höja gränsen.`,
+    };
+  }
+  return { ok: true };
 }
 
 function jsonResponse(payload: unknown, status = 200): Response {
@@ -390,7 +502,7 @@ async function callGemini(params: {
 
   const systemPrompt =
     params.sourceType === 'fridge'
-      ? `Du hjälper Familjen Baard att laga mat av det som finns i kylen ("Töm kylen").
+      ? `Du hjälper en familj att laga mat av det som finns i kylen ("Töm kylen").
 Föreslå exakt 3 realistiska, goda och familjevänliga recept på SVENSKA med metriska mått (dl, msk, tsk, g, °C) som använder råvarorna i listan (komplettera gärna med vanliga basvaror och högst 1–3 enkla extra ingredienser).
 Returnera ENBART giltig JSON med exakt denna struktur:
 {
@@ -400,7 +512,7 @@ Viktiga regler:
 - "quantity" och "quantity_max" måste ALLTID vara JSON-tal (t.ex. 0.5, 2.5) eller null.
 - Sätt "source_name": "Töm kylen (AI)" på varje förslag.`
       : params.sourceType === 'video'
-        ? `Du hjälper Familjen Baard att spara recept från en video (t.ex. Instagram Reel eller skärminspelning).
+        ? `Du hjälper en familj att spara recept från en video (t.ex. Instagram Reel eller skärminspelning).
 Lyssna noga på ljudet/rösten OCH läs all text som visas i bildrutorna genom hela videon för att extrahera receptet.
 Returnera ENBART giltig JSON med exakt denna struktur:
 ${recipeSchema}
@@ -410,7 +522,7 @@ Viktiga regler:
 - Om en mängd bara kan gissas ungefärligt, nämn fältet i "estimated_fields".
 - Sätt "source_name": "Video / Reel".
 ${translateRule}`
-        : `Du hjälper Familjen Baard att spara recept på svenska.
+        : `Du hjälper en familj att spara recept på svenska.
 Extrahera receptet och returnera ENBART giltig JSON med exakt denna struktur:
 ${recipeSchema}
 Viktiga regler:
@@ -502,19 +614,23 @@ Deno.serve(async (req) => {
 
     const adminClient = createClient(supabaseUrl, serviceRoleKey);
     const email = user.email.toLowerCase();
-    const { data: allowed } = await adminClient
-      .from('allowed_users')
-      .select('email')
-      .eq('email', email)
-      .maybeSingle();
-
-    if (!allowed) {
-      return jsonResponse({ error: 'Den här e-postadressen saknar behörighet.' }, 403);
-    }
 
     const body = (await req.json()) as ImportBody;
     const sourceType = body.sourceType;
     const translateToSwedish = Boolean(body.translateToSwedish);
+
+    const authHh = await resolveAuthorizedHousehold(
+      adminClient,
+      user.id,
+      body.householdId
+    );
+    if (!authHh.household) {
+      return jsonResponse(
+        { error: authHh.error || 'Saknar åtkomst till kokbok.' },
+        authHh.status ?? 403
+      );
+    }
+    const household = authHh.household;
 
     if (sourceType === 'fridge') {
       const items = (body.fridgeItems ?? [])
@@ -525,12 +641,18 @@ Deno.serve(async (req) => {
         return jsonResponse({ error: 'Ange minst en råvara.' }, 400);
       }
 
+      const quota = await assertAiQuotaAvailable(adminClient, household);
+      if (!quota.ok) {
+        return jsonResponse({ error: quota.error }, 429);
+      }
+
       const aiResult = await callGemini({ sourceType: 'fridge', fridgeItems: items });
       const suggestions = Array.isArray(aiResult.parsed?.suggestions)
         ? aiResult.parsed.suggestions
         : [];
 
       await adminClient.from('ai_usage').insert({
+        household_id: household.id,
         user_id: user.id,
         user_email: email,
         source_type: 'text',
@@ -592,12 +714,18 @@ Deno.serve(async (req) => {
 
       if (jsonLd) {
         if (translateToSwedish && looksForeignRecipe(jsonLd)) {
+          const quota = await assertAiQuotaAvailable(adminClient, household);
+          if (!quota.ok) {
+            return jsonResponse({ error: quota.error }, 429);
+          }
+
           const aiResult = await callGemini({
             sourceType: 'url',
             text: JSON.stringify(jsonLd),
             translateToSwedish: true,
           });
           await adminClient.from('ai_usage').insert({
+            household_id: household.id,
             user_id: user.id,
             user_email: email,
             source_type: 'url',
@@ -621,6 +749,7 @@ Deno.serve(async (req) => {
         }
 
         await adminClient.from('ai_usage').insert({
+          household_id: household.id,
           user_id: user.id,
           user_email: email,
           source_type: 'url',
@@ -647,12 +776,18 @@ Deno.serve(async (req) => {
           .replace(/<style[\s\S]*?<\/style>/gi, ' ')
       );
 
+      const quota = await assertAiQuotaAvailable(adminClient, household);
+      if (!quota.ok) {
+        return jsonResponse({ error: quota.error }, 429);
+      }
+
       const aiResult = await callGemini({
         sourceType: 'url',
         text: plainText,
         translateToSwedish,
       });
       await adminClient.from('ai_usage').insert({
+        household_id: household.id,
         user_id: user.id,
         user_email: email,
         source_type: 'url',
@@ -674,6 +809,11 @@ Deno.serve(async (req) => {
       });
     }
 
+    const quota = await assertAiQuotaAvailable(adminClient, household);
+    if (!quota.ok) {
+      return jsonResponse({ error: quota.error }, 429);
+    }
+
     const aiResult = await callGemini({
       sourceType,
       text: body.text,
@@ -687,6 +827,7 @@ Deno.serve(async (req) => {
       sourceType === 'video' ? `${aiResult.model} (video)` : aiResult.model;
 
     await adminClient.from('ai_usage').insert({
+      household_id: household.id,
       user_id: user.id,
       user_email: email,
       source_type: dbSourceType,

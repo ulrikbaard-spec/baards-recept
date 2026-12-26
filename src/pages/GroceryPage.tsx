@@ -70,6 +70,7 @@ function saveStoredOgListName(name: string): void {
 export function GroceryPage() {
   const {
     activeHousehold,
+    activeHouseholdId,
     activeAisles,
     ourGroceriesEnabled,
     getMemberByEmail,
@@ -119,14 +120,14 @@ export function GroceryPage() {
     setOgLoadingLists(true);
     if (explicit) setOgError(null);
     try {
-      const res = await fetchOurGroceriesLists();
+      const res = await fetchOurGroceriesLists(activeHouseholdId);
       setOgConfigured(res.configured);
       setOgLists(res.lists);
       if (res.lists.length > 0) {
-        const resolved = resolveTargetOurGroceriesList(
-          res.lists,
-          readStoredOgListName()
-        );
+        const preferred =
+          activeHousehold?.settings.ourgroceries_default_list ||
+          readStoredOgListName();
+        const resolved = resolveTargetOurGroceriesList(res.lists, preferred);
         if (resolved) {
           setSelectedListName(resolved.name);
           saveStoredOgListName(resolved.name);
@@ -146,7 +147,11 @@ export function GroceryPage() {
     } finally {
       setOgLoadingLists(false);
     }
-  }, [ourGroceriesEnabled]);
+  }, [
+    activeHousehold?.settings.ourgroceries_default_list,
+    activeHouseholdId,
+    ourGroceriesEnabled,
+  ]);
 
   useEffect(() => {
     if (ourGroceriesEnabled) {
@@ -241,6 +246,7 @@ export function GroceryPage() {
       const matched = resolveTargetOurGroceriesList(ogLists, selectedListName);
       const res = await sendToOurGroceries({
         items: payloadItems,
+        householdId: activeHouseholdId,
         listId:
           matched?.name.toLowerCase() === selectedListName.trim().toLowerCase()
             ? matched.id

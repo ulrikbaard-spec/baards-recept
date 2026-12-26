@@ -15,6 +15,7 @@ import {
 } from 'lucide-react';
 import { PasteImageTarget } from '@/components/PasteImageTarget';
 import { RECIPE_CATEGORIES, type RecipeCategory } from '@/config/family';
+import { useHouseholds } from '@/hooks/useHouseholds';
 import { useRecipes } from '@/hooks/useRecipes';
 import {
   ClipboardImageError,
@@ -72,6 +73,7 @@ export function RecipeEditPage() {
   const isEditing = Boolean(id);
   const navigate = useNavigate();
   const location = useLocation();
+  const { activeHouseholdId } = useHouseholds();
   const { recipes, getRecipeById, addRecipe, editRecipe } = useRecipes();
 
   const routeState = (location.state ?? null) as {
@@ -172,7 +174,10 @@ export function RecipeEditPage() {
     setRetryAiError(null);
     setError(null);
     try {
-      const res = await importFromText(rawText, { forceAi: true });
+      const res = await importFromText(rawText, {
+        forceAi: true,
+        householdId: activeHouseholdId,
+      });
       applyDraftToForm(res.draft);
       setActiveImportMeta(res.meta);
     } catch (err) {
